@@ -175,12 +175,14 @@ Worker’s build settings.
 
 | Setting | Command |
 | --- | --- |
-| Build command | `bun run build` |
+| Build command | `bun run build:vinext` |
 | Deploy command | `bun run deploy:vinext --skip-build` |
 
-Workers Builds sets `WORKERS_CI=1`, so `bun run build` selects vinext there.
-The same command uses Next.js outside Workers Builds. Use `bun run build:vinext`
-to explicitly build a Worker locally.
+Workers Builds supplies `WRANGLER_CI_OVERRIDE_NAME` for the connected Worker.
+The Cloudflare config uses that value during the build so the generated output
+matches the Worker selected in the dashboard. For a manual deployment outside
+Workers Builds, set `SSP_WORKER_NAME` to the target Worker name if it is not
+`schoolsoftplus`.
 
 - For local development, put the server bindings in `.dev.vars` or use the
   existing `.env` files. If `.dev.vars` exists, include every local server secret

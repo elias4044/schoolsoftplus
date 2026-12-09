@@ -6,7 +6,7 @@ import { createHash } from "node:crypto";
 import { patchCssModules } from "vite-css-modules";
 import path from "node:path";
 
-import { firestoreWorkerCodegen } from "./scripts/firestore-worker-codegen";
+import { firestoreWorkerCodegen } from "./scripts/firestore-worker-codegen.ts";
 
 export default defineConfig(({ command }) => ({
   plugins: [

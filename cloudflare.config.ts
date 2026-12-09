@@ -2,7 +2,10 @@ import { bindings, defineConfig, defineWorker } from "cf/config";
 
 export default defineConfig({
   worker: defineWorker({
-    name: "schoolsoftplus",
+    name:
+      process.env.WRANGLER_CI_OVERRIDE_NAME?.trim() ||
+      process.env.SSP_WORKER_NAME?.trim() ||
+      "schoolsoftplus",
     entrypoint: "vinext/server/fetch-handler",
     compatibilityDate: "2026-11-11",
     assets: {
