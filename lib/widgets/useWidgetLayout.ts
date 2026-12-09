@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { apiFetch } from '@/lib/api-client';
+import { localAccountKey } from '@/lib/browser-accounts';
 
 import { WIDGET_REGISTRY } from './registry';
 import {
@@ -48,6 +49,7 @@ function presetLayout(preset: DashboardPreset): DashboardLayout {
 
 const defaultLayout = presetLayout('School day');
 const saveQueues = new Map<string, Promise<unknown>>();
+const layoutStorageKey = 'ssp_dashboard_layout';
 
 function normalize(layout: DashboardLayout): DashboardLayout {
   const ids = new Set<string>();
@@ -91,6 +93,19 @@ function readLocal(key: string): SavedLayout | null {
   }
 }
 
+function readPreviousLayout(): SavedLayout | null {
+  const key = localAccountKey(layoutStorageKey);
+  // The old unscoped cache has no account identifier.
+  if (key === layoutStorageKey) return null;
+  try {
+    const layout = JSON.parse(localStorage.getItem(key) ?? 'null') as DashboardLayout | null;
+    if (layout?.version !== 1 || !Array.isArray(layout.widgets)) return null;
+    return { layout: normalize(layout), pending: false };
+  } catch {
+    return null;
+  }
+}
+
 function writeLocal(key: string, entry: SavedLayout) {
   try {
     localStorage.setItem(key, JSON.stringify(entry));
@@ -100,7 +115,7 @@ function writeLocal(key: string, entry: SavedLayout) {
 }
 
 export function useWidgetLayout(account: string) {
-  const key = `ssp_dashboard_layout:${account}`;
+  const key = `${layoutStorageKey}:${account}`;
   const [layout, setLayout] = useState(defaultLayout);
   const [ready, setReady] = useState(false);
   const [status, setStatus] = useState<
@@ -157,7 +172,7 @@ export function useWidgetLayout(account: string) {
         // Retry a pending local layout below.
       }
       if (!active) return;
-      const local = readLocal(key);
+      const local = readLocal(key) ?? readPreviousLayout();
       if (local) {
         current.current = local.layout;
         setLayout(local.layout);
@@ -181,6 +196,8 @@ export function useWidgetLayout(account: string) {
           current.current = next;
           setLayout(next);
           writeLocal(key, { layout: next, pending: false });
+        } else if (local) {
+          writeLocal(key, local);
         }
         setStatus('ready');
       } catch {

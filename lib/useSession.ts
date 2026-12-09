@@ -2,6 +2,7 @@
 
 import { useEffect, useSyncExternalStore } from 'react';
 
+import { accountFetch, browserSessionCookie } from './browser-accounts';
 import { refreshSessionToken } from './session-refresh';
 
 interface Session {
@@ -78,9 +79,13 @@ export function reloadSession(): Promise<void> {
   const request = (async () => {
     try {
       const read = () =>
-        fetch('/api/session', { cache: 'no-store', signal: AbortSignal.timeout(20_000) });
+        accountFetch('/api/session', { cache: 'no-store', signal: AbortSignal.timeout(20_000) });
       let response = await read();
-      if (response.status === 401 && document.cookie.includes('ssp_auth_type=authv2')) {
+      if (
+        startedGeneration === generation &&
+        response.status === 401 &&
+        browserSessionCookie('ssp_auth_type') === 'authv2'
+      ) {
         if (await refreshSessionToken()) response = await read();
       }
       if (startedGeneration !== generation) return;

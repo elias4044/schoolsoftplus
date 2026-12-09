@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { getSessionCookie } from '@/app/api/lib/accountCookies';
 import { verifyRegistrationResponse, type RegistrationResponseJSON } from '@simplewebauthn/server';
 import { Timestamp } from 'firebase-admin/firestore';
 
@@ -38,8 +39,8 @@ export const POST = withValidation(async function POST(req: NextRequest) {
   }
 
   const { username, school } = sess;
-  const orgId = req.cookies.get('ssp_ss_orgid')?.value ?? '18';
-  const refreshToken = req.cookies.get('ssp_ss_refresh_token')?.value;
+  const orgId = getSessionCookie(req, 'ssp_ss_orgid') ?? '18';
+  const refreshToken = getSessionCookie(req, 'ssp_ss_refresh_token');
 
   if (!refreshToken) {
     return NextResponse.json(

@@ -1,5 +1,7 @@
 'use client';
 
+import { accountFetch } from '@/lib/browser-accounts';
+
 import { useCallback, useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
@@ -238,7 +240,7 @@ function SubmitForm({ templateId, username, onBack, onSuccess }: SubmitFormProps
     }
     setSending(true);
     try {
-      const res = await fetch('/api/github/issues/create', {
+      const res = await accountFetch('/api/github/issues/create', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ title, body, type: tpl.id }),
@@ -445,7 +447,7 @@ export default function FeedbackPage() {
     try {
       const params = new URLSearchParams({ state, page: String(pg), per_page: '20' });
       if (label !== 'all') params.set('labels', label);
-      const res = await fetch(`/api/github/issues?${params}`);
+      const res = await accountFetch(`/api/github/issues?${params}`);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
       setIssues(data.issues ?? []);

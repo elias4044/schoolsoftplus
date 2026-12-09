@@ -2,6 +2,7 @@ import { NextRequest } from 'next/server';
 import axios from 'axios';
 import iconv from 'iconv-lite';
 
+import { getSessionCookie } from './accountCookies';
 import { assertSchool, normalizeUserId } from './identity';
 import { requestSchoolsoftCookies } from './schoolsoftCookies';
 import { InputError } from './validation';
@@ -39,7 +40,7 @@ export function createSchoolsoftClient(school: string) {
  */
 export function getSchool(req: NextRequest | Headers): string {
   if (req instanceof NextRequest) {
-    return req.headers.get('x-school') ?? req.cookies.get('ssp_school')?.value ?? 'engelska';
+    return req.headers.get('x-school') ?? getSessionCookie(req, 'ssp_school') ?? 'engelska';
   }
   return req.get('x-school') ?? 'engelska';
 }
@@ -58,14 +59,14 @@ export function getSessionCookies(req: NextRequest): {
   orgid: string;
   token: string;
 } | null {
-  const jsessionid = req.cookies.get('ssp_jsessionid')?.value; // raw value, e.g. "F92FC4EC..."
-  const hash = req.cookies.get('ssp_hash')?.value; // raw value, e.g. "d85914fa..."
-  const usertype = req.cookies.get('ssp_usertype')?.value; // raw value, e.g. "1"
-  const school = req.cookies.get('ssp_school')?.value ?? 'engelska';
-  const username = (req.cookies.get('ssp_username')?.value ?? '').toLowerCase();
-  const userid = req.cookies.get('ssp_userid')?.value ?? '';
-  const orgid = req.cookies.get('ssp_ss_orgid')?.value ?? '';
-  const token = req.cookies.get('ssp_ss_token')?.value ?? '';
+  const jsessionid = getSessionCookie(req, 'ssp_jsessionid'); // raw value, e.g. "F92FC4EC..."
+  const hash = getSessionCookie(req, 'ssp_hash'); // raw value, e.g. "d85914fa..."
+  const usertype = getSessionCookie(req, 'ssp_usertype'); // raw value, e.g. "1"
+  const school = getSessionCookie(req, 'ssp_school') ?? 'engelska';
+  const username = (getSessionCookie(req, 'ssp_username') ?? '').toLowerCase();
+  const userid = getSessionCookie(req, 'ssp_userid') ?? '';
+  const orgid = getSessionCookie(req, 'ssp_ss_orgid') ?? '';
+  const token = getSessionCookie(req, 'ssp_ss_token') ?? '';
 
   if (!jsessionid) return null;
 
@@ -88,7 +89,7 @@ export function decodeHtmlResponse(buffer: Buffer | ArrayBuffer): string {
 }
 
 // Resolves session cookies; requireSession verifies the returned account.
-async function resolveSession(req: NextRequest): Promise<{
+async function resolveSession(req: NextRequest, retryWithToken: boolean): Promise<{
   cookieString: string;
   school: string;
   username: string;
@@ -112,7 +113,7 @@ async function resolveSession(req: NextRequest): Promise<{
   } | null;
 } | null> {
   /* ── Fast path: classic JSESSIONID ─────────────────────── */
-  const sess = getSessionCookies(req);
+  const sess = retryWithToken ? null : getSessionCookies(req);
   if (sess) {
     return {
       ...sess,
@@ -122,15 +123,15 @@ async function resolveSession(req: NextRequest): Promise<{
   }
 
   /* ── Slow path: AuthV2 Bearer → fresh JSESSIONID ──────── */
-  const authType = req.cookies.get('ssp_auth_type')?.value;
+  const authType = getSessionCookie(req, 'ssp_auth_type');
   if (authType !== 'authv2') return null;
 
-  const ssToken = req.cookies.get('ssp_ss_token')?.value;
-  const refreshToken = req.cookies.get('ssp_ss_refresh_token')?.value;
-  const school = req.cookies.get('ssp_school')?.value ?? 'engelska';
-  const orgid = req.cookies.get('ssp_ss_orgid')?.value ?? '18';
-  const username = (req.cookies.get('ssp_username')?.value ?? '').toLowerCase();
-  const userId = req.cookies.get('ssp_userid')?.value ?? '';
+  const ssToken = getSessionCookie(req, 'ssp_ss_token');
+  const refreshToken = getSessionCookie(req, 'ssp_ss_refresh_token');
+  const school = getSessionCookie(req, 'ssp_school') ?? 'engelska';
+  const orgid = getSessionCookie(req, 'ssp_ss_orgid') ?? '18';
+  const username = (getSessionCookie(req, 'ssp_username') ?? '').toLowerCase();
+  const userId = getSessionCookie(req, 'ssp_userid') ?? '';
 
   if (!ssToken && !refreshToken) return null;
 
@@ -333,9 +334,9 @@ export type VerifiedSession = ResolvedSession & {
 };
 const requestSessions = new WeakMap<NextRequest, Promise<VerifiedSession | null>>();
 
-async function verifySession(req: NextRequest): Promise<VerifiedSession | null> {
-  assertSchool(req.cookies.get('ssp_school')?.value ?? 'engelska');
-  const session = await resolveSession(req);
+async function verifySession(req: NextRequest, retryWithToken = false): Promise<VerifiedSession | null> {
+  assertSchool(getSessionCookie(req, 'ssp_school') ?? 'engelska');
+  const session = await resolveSession(req, retryWithToken);
   if (!session) return null;
   let response;
   try {
@@ -348,16 +349,9 @@ async function verifySession(req: NextRequest): Promise<VerifiedSession | null> 
     throw new InputError('SchoolSoft is temporarily unavailable', 503);
   }
   if (response.status === 401 || response.status === 403) {
-    if (req.cookies.get('ssp_jsessionid') && req.cookies.get('ssp_auth_type')?.value === 'authv2') {
-      const headers = new Headers(req.headers);
-      headers.set(
-        'cookie',
-        (headers.get('cookie') ?? '')
-          .split(';')
-          .filter((part) => !part.trim().startsWith('ssp_jsessionid='))
-          .join(';')
-      );
-      return verifySession(new NextRequest(req.url, { headers }));
+    if (!retryWithToken && getSessionCookie(req, 'ssp_jsessionid') &&
+        getSessionCookie(req, 'ssp_auth_type') === 'authv2') {
+      return verifySession(req, true);
     }
     return null;
   }
@@ -366,6 +360,7 @@ async function verifySession(req: NextRequest): Promise<VerifiedSession | null> 
   const userId = normalizeUserId(sessionData?.user?.id);
   if (!userId || typeof sessionData.user.userName !== 'string' || !sessionData.user.userName.trim())
     return null;
+  if (session.user?.userId && normalizeUserId(session.user.userId) !== userId) return null;
   const { ensureAccountMigration } = await import('./accountMigration');
   await ensureAccountMigration({
     userId,

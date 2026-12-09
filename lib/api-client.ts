@@ -1,3 +1,5 @@
+import { accountFetch } from '@/lib/browser-accounts';
+
 /* -- Base fetcher ----------------------------------------- */
 interface ApiOptions extends RequestInit {
   params?: Record<string, string | number | undefined>;
@@ -29,7 +31,7 @@ export async function apiFetch<T = unknown>(
 
   // credentials: "same-origin" is the browser default for same-origin requests,
   // so browser cookies are sent automatically — no manual injection needed.
-  const res = await fetch(url.toString(), { ...init, headers, credentials: 'same-origin' });
+  const res = await accountFetch(url.toString(), { ...init, headers, credentials: 'same-origin' });
 
   if (!res.ok) {
     if (res.status === 401) {

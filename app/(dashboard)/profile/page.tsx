@@ -1,4 +1,6 @@
-﻿'use client';
+'use client';
+
+import { accountFetch } from '@/lib/browser-accounts';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
@@ -122,7 +124,7 @@ export default function ProfilePage() {
   useEffect(() => {
     (async () => {
       try {
-        const res = await fetch('/api/profile');
+        const res = await accountFetch('/api/profile');
         if (!res.ok) return;
         const data = await res.json();
         if (data.success && data.profile) {
@@ -192,7 +194,7 @@ export default function ProfilePage() {
           setPfpUrl(url);
           // Save immediately with the new pfp URL (don't wait for debounce)
           if (hasLoadedRef.current && !isFirstSetup) {
-            await fetch('/api/profile', {
+            await accountFetch('/api/profile', {
               method: 'PUT',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({
@@ -217,7 +219,7 @@ export default function ProfilePage() {
         } else {
           setCoverUrl(url);
           if (hasLoadedRef.current && !isFirstSetup) {
-            await fetch('/api/profile', {
+            await accountFetch('/api/profile', {
               method: 'PUT',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({
@@ -269,7 +271,7 @@ export default function ProfilePage() {
     setSaveStatus('saving');
     setSaveError('');
     try {
-      const res = await fetch('/api/profile', {
+      const res = await accountFetch('/api/profile', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

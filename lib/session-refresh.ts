@@ -1,8 +1,10 @@
+import { accountFetch } from './browser-accounts';
+
 let refreshPromise: Promise<boolean> | null = null;
 
 export function refreshSessionToken(): Promise<boolean> {
   if (refreshPromise) return refreshPromise;
-  refreshPromise = fetch('/api/auth/v2/token-refresh', {
+  refreshPromise = accountFetch('/api/auth/v2/token-refresh', {
     method: 'POST',
     signal: AbortSignal.timeout(20_000),
   })

@@ -34,8 +34,8 @@ import {
 
 import { useAuth } from '@/lib/auth-context';
 import { cn } from '@/lib/utils';
-import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { AccountSwitcher } from '@/components/account-switcher';
 import { ChangelogModal } from '@/components/ChangelogModal';
 import { triggerCommandPalette } from '@/components/command-palette';
 
@@ -129,24 +129,19 @@ export function Sidebar({ onAiOpen, mobileOpen = false, onMobileClose }: Sidebar
   const [changelogOpen, setChangelogOpen] = useState(false);
   const [hovered, setHovered] = useState<string | null>(null);
   const pathname = usePathname();
-  const router = useRouter();
   const { session, logout } = useAuth();
+  const [signOutError, setSignOutError] = useState(false);
+  const signOut = useCallback(() => {
+    setSignOutError(false);
+    void logout().catch(() => setSignOutError(true));
+  }, [logout]);
 
   useEffect(() => {
     onMobileClose?.();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pathname]);
 
-  useKeyboardNav(onAiOpen, logout);
-
-  const initials = session?.name
-    ? session.name
-        .split(' ')
-        .map((n: string) => n[0])
-        .join('')
-        .toUpperCase()
-        .slice(0, 2)
-    : (session?.username?.slice(0, 2).toUpperCase() ?? '??');
+  useKeyboardNav(onAiOpen, signOut);
 
   const sidebarWidth = collapsed ? 68 : 232;
 
@@ -323,32 +318,13 @@ export function Sidebar({ onAiOpen, mobileOpen = false, onMobileClose }: Sidebar
 
         <div className="border-sidebar-border shrink-0 space-y-0.5 border-t p-2">
           {session && (
-            <motion.button
-              type="button"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              whileTap={{ scale: 0.98 }}
-              onClick={() => router.push('/profile')}
-              className={cn(
-                'border-sidebar-border bg-overlay hover:bg-overlay-hover mb-1 flex w-full items-center gap-2.5 rounded-xl border p-2 text-left transition-colors',
-                isCollapsed &&
-                  'mx-auto size-10 justify-center border-transparent bg-transparent p-0'
-              )}
-            >
-              <Avatar className="ring-brand/30 size-8 shrink-0 ring-1">
-                <AvatarFallback className="bg-brand-soft text-brand-strong text-xs font-semibold">
-                  {initials}
-                </AvatarFallback>
-              </Avatar>
-              {!isCollapsed && (
-                <div className="min-w-0">
-                  <p className="text-sidebar-foreground truncate text-xs font-medium">
-                    {session.name ?? session.username}
-                  </p>
-                  <p className="text-muted-foreground truncate text-[10px]">{session.school}</p>
-                </div>
-              )}
-            </motion.button>
+            <motion.div className="mb-1" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
+              <AccountSwitcher
+                compact={isCollapsed}
+                variant="sidebar"
+                onNavigate={isMobile ? onMobileClose : undefined}
+              />
+            </motion.div>
           )}
 
           <NavItem
@@ -358,12 +334,17 @@ export function Sidebar({ onAiOpen, mobileOpen = false, onMobileClose }: Sidebar
             Icon={LogOut}
             active={false}
             collapsed={isCollapsed}
-            onClick={logout}
+            onClick={signOut}
             danger
             shortcut="Alt+Q"
             hovered={hovered}
             onHover={setHovered}
           />
+          {signOutError && (
+            <p className="text-destructive px-2 text-xs" role="alert">
+              Could not sign out. Try again.
+            </p>
+          )}
 
           {!isMobile && (
             <NavItem

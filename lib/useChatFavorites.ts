@@ -1,5 +1,7 @@
 'use client';
 
+import { localAccountKey } from './browser-accounts';
+
 import { useCallback, useMemo, useSyncExternalStore } from 'react';
 
 const changeEvent = 'schoolsoftplus-chat-favorites';
@@ -26,7 +28,7 @@ export function useChatFavorites(userId: string) {
   const key = `chat-favorites:${userId}`;
   const getSnapshot = useCallback(() => {
     try {
-      return localStorage.getItem(key) ?? '[]';
+      return localStorage.getItem(localAccountKey(key)) ?? '[]';
     } catch {
       return '[]';
     }
@@ -38,7 +40,7 @@ export function useChatFavorites(userId: string) {
     if (next.has(conversationId)) next.delete(conversationId);
     else next.add(conversationId);
     try {
-      localStorage.setItem(key, JSON.stringify([...next]));
+      localStorage.setItem(localAccountKey(key), JSON.stringify([...next]));
       window.dispatchEvent(new Event(changeEvent));
       return true;
     } catch {

@@ -1,5 +1,7 @@
 'use client';
 
+import { accountFetch } from '@/lib/browser-accounts';
+
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 export type UserStatus = 'online' | 'idle' | 'offline';
@@ -35,7 +37,7 @@ async function fetchForUnion(users: string[]) {
   const timeout = setTimeout(() => request.abort(), 10_000);
 
   try {
-    const res = await fetch(`/api/presence?users=${encodeURIComponent(users.join(','))}`, {
+    const res = await accountFetch(`/api/presence?users=${encodeURIComponent(users.join(','))}`, {
       signal: request.signal,
     });
     const data = (await res.json()) as {
@@ -123,7 +125,7 @@ export function useMyPresence(username: string) {
       lastSentRef.current = { username, status, at: now };
       inFlightRef.current = true;
       try {
-        await fetch('/api/presence', {
+        await accountFetch('/api/presence', {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
           keepalive: status === 'offline',

@@ -24,7 +24,7 @@
 
   <br/>
 </div>
-
+ 
 ---
 
 ## What is SchoolSoft+?
@@ -161,7 +161,7 @@ NEXT_PUBLIC_APP_URL=http://localhost:3000
 ### Cloudflare Workers
 
 The Workers deployment uses vinext to run the App Router and its API routes.
-Use Node.js 22.18 or later and install dependencies with `bun install --frozen-lockfile`.
+Use Node.js 26.13.1 and install dependencies with `bun install --frozen-lockfile`.
 
 ```bash
 bun run dev:vinext       # Worker development server on http://localhost:3001
@@ -170,12 +170,54 @@ bun run start:vinext     # Run the production build in the local Workers runtime
 bun run deploy:vinext    # Build and deploy to the configured Worker
 ```
 
+For **Workers Builds** connected to Git, enter the following commands in the
+Worker’s build settings.
+
+| Setting | Command |
+| --- | --- |
+| Build command | `bun run build:vinext` |
+| Production deploy command | `bun run deploy:vinext --skip-build` |
+| Preview / non-production branch deploy command | `bun run deploy:preview` |
+| Root directory | Repository root (`/`) |
+| Production branch | `main` |
+| Preview branch control | Enable Preview Builds and include `mutliaccount` |
+
+Set `CLOUDFLARE_PREVIEW_BUILD=true` in the **Preview** build variables only.
+The installed Vite plugin reads this during the shared build command. The Preview
+command requires output marked as a Preview. Leave this variable unset for production.
+Use Node.js 26.13.1 (for example via `NODE_VERSION`) and install dev dependencies
+so both Vite and the repository's `cf` CLI are available.
+
+Enable a Preview host (workers.dev Preview URLs or a custom domain for Previews).
+If the dashboard offers **Set up Worker Previews**, review the one-time migration
+before switching. Set Preview runtime secrets under **Previews Base**. Use
+credentials for the preview Firebase project and set the matching Firebase web
+configuration in the Preview build variables. The Worker name is the connected
+Worker's name; the CLI uses the Git branch separately as the Preview name.
+
+| Preview setting | Value |
+| --- | --- |
+| Build variable `SSP_WORKER_NAME` | Exact name of the parent Worker in Workers & Pages, as a fallback when Cloudflare's name override is unavailable during the build. |
+| Build variable `NEXT_PUBLIC_APP_URL` | Stable HTTPS origin for this branch. The auth callback and passkey bindings use this origin. If Cloudflare assigns the URL on first deploy, set it afterwards and rebuild. |
+| Firebase web build variables | Copy the preview Firebase web app's `NEXT_PUBLIC_FIREBASE_API_KEY`, `NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN`, `NEXT_PUBLIC_FIREBASE_PROJECT_ID`, `NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET`, `NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID`, and `NEXT_PUBLIC_FIREBASE_APP_ID`. |
+| Previews Base secret `FIREBASE_SERVICE_ACCOUNT_KEY` | Base64 of the entire preview Firebase service account JSON file. |
+| Previews Base secret `PASSKEY_ENCRYPTION_KEY` | A persistent 32-byte preview key encoded as 64 hex characters. |
+| Other declared Previews Base secrets | `GEMINI_API_KEY`, `GITHUB_TOKEN`, `GIPHY_API_KEY`, `IMAGE_HOST_API_TOKEN`. Supply preview credentials for enabled integrations. Remove the corresponding preview binding if disabling an integration. |
+
+Workers Builds supplies `WRANGLER_CI_OVERRIDE_NAME` for the connected Worker.
+The Cloudflare config uses that value during the build so the generated output
+matches the Worker selected in the dashboard. For a manual deployment outside
+Workers Builds, set `SSP_WORKER_NAME` to the target Worker name if it is not
+`schoolsoftplus`.
+
 - For local development, put the server bindings in `.dev.vars` or use the
   existing `.env` files. If `.dev.vars` exists, include every local server secret
   there. A mode-specific file such as `.dev.vars.production` takes precedence.
-- Set the `NEXT_PUBLIC_*` variables in the build environment or `.env.production`.
-  These include the Firebase Web settings and the public app URL. Set the local
-  app URL to `http://localhost:3001` when using the Worker development server.
+- Set the `NEXT_PUBLIC_*` variables in the Workers Builds environment or local
+  `.env.production`. Use the Firebase Web app settings listed in `.env.example`.
+  The web API key and project ID are required for browser features that use
+  Firebase. Set the local app URL to `http://localhost:3001` when using the Worker
+  development server.
 - For production, configure the Worker secrets declared in `cloudflare.config.ts`.
   `FIREBASE_SERVICE_ACCOUNT_KEY` is required for database access. Preserve the
   existing `PASSKEY_ENCRYPTION_KEY` when migrating passkeys. Remove declarations

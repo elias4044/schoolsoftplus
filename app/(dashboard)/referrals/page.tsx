@@ -1,5 +1,7 @@
 'use client';
 
+import { accountFetch } from '@/lib/browser-accounts';
+
 import { useCallback, useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
@@ -106,7 +108,7 @@ export default function ReferralsPage() {
   const fetchData = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch('/api/referrals');
+      const res = await accountFetch('/api/referrals');
       const json = await res.json();
       if (json.success) setData(json.data);
     } finally {
@@ -117,7 +119,7 @@ export default function ReferralsPage() {
   const fetchLeaderboard = useCallback(async () => {
     setLbLoading(true);
     try {
-      const res = await fetch('/api/referrals/leaderboard?limit=10');
+      const res = await accountFetch('/api/referrals/leaderboard?limit=10');
       const json = await res.json();
       if (json.success) {
         setLeaderboard(json.data);

@@ -24,8 +24,7 @@ import {
 } from 'lucide-react';
 
 import { useAuth } from '@/lib/auth-context';
-import { clearCache } from '@/lib/cache';
-import { resetSession } from '@/lib/useSession';
+import { AccountSwitcher } from '@/components/account-switcher';
 
 const DEFAULT_SCHOOL_ID = 'engelska';
 const DEFAULT_SCHOOL_NAME = 'Internationella Engelska Skolan - IES Halmstad';
@@ -301,7 +300,9 @@ export default function LoginPage() {
 function LoginPageInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { isAuthenticated, isLoading: authLoading } = useAuth();
+  const { isAuthenticated, isLoading: authLoading, login } = useAuth();
+  const addingAccount = searchParams.get('add') === '1';
+  const restoredSession = !addingAccount && isAuthenticated;
   const authV2ErrorParam = searchParams.get('authv2_error');
   const [schoolId, setSchoolId] = useState(DEFAULT_SCHOOL_ID);
   const [schoolName, setSchoolName] = useState(DEFAULT_SCHOOL_NAME);
@@ -325,15 +326,15 @@ function LoginPageInner() {
   const tokenInputRef = useRef<HTMLTextAreaElement>(null);
   const anyLoading =
     isAuthV2Loading || isAuthV2ExternalLoading || isRefreshTokenLoading || isPasskeyLoading;
-  const blocked = authLoading || isAuthenticated || serviceDown || anyLoading;
+  const blocked = (authLoading && !addingAccount) || restoredSession || serviceDown || anyLoading;
 
   useEffect(() => {
     if (authLoading) return;
-    if (isAuthenticated) {
+    if (restoredSession) {
       router.replace('/dashboard');
       return;
     }
-  }, [isAuthenticated, authLoading, authV2ErrorParam, router]);
+  }, [restoredSession, authLoading, router]);
 
   const checkServiceStatus = useCallback(async () => {
     setCheckingService(true);
@@ -369,14 +370,14 @@ function LoginPageInner() {
     if (blocked) return;
     setError(null);
     setIsAuthV2Loading(true);
-    window.location.href = `/api/auth/v2/initiate?school=${encodeURIComponent(schoolId)}`;
-  }, [blocked, schoolId]);
+    window.location.href = `/api/auth/v2/initiate?school=${encodeURIComponent(schoolId)}${addingAccount ? '&add=1' : ''}`;
+  }, [addingAccount, blocked, schoolId]);
   const handleAuthV2ExternalLogin = useCallback(() => {
     if (blocked) return;
     setError(null);
     setIsAuthV2ExternalLoading(true);
-    window.location.href = `/api/auth/v2/initiate/external?school=${encodeURIComponent(schoolId)}`;
-  }, [blocked, schoolId]);
+    window.location.href = `/api/auth/v2/initiate/external?school=${encodeURIComponent(schoolId)}${addingAccount ? '&add=1' : ''}`;
+  }, [addingAccount, blocked, schoolId]);
   useEffect(() => {
     const handler = (event: KeyboardEvent) => {
       if (event.ctrlKey && event.key === 'Enter') {
@@ -412,9 +413,7 @@ function LoginPageInner() {
       });
       const completeData = await completeRes.json();
       if (!completeData.success) throw new Error(completeData.error ?? 'Passkey login failed.');
-      clearCache();
-      resetSession();
-      router.replace('/dashboard');
+      login();
     } catch (err) {
       setPasskeyError((err as Error).message);
     } finally {
@@ -449,9 +448,7 @@ function LoginPageInner() {
         return;
       }
       setRefreshTokenValue('');
-      clearCache();
-      resetSession();
-      router.replace('/dashboard');
+      login();
     } catch {
       setTokenError('Network error. Please try again.');
       tokenInputRef.current?.focus();
@@ -464,9 +461,13 @@ function LoginPageInner() {
     <LoginFrame>
       <div className="bg-surface-1 w-full max-w-[400px] rounded-[20px] px-6 py-7 max-[360px]:px-5 sm:max-w-[440px] sm:p-9 [&_h1]:text-[28px] [&_h1]:leading-[1.15] [&_h1]:font-[550] [&_h1]:tracking-[-0.04em] [&_h1]:text-balance">
         <div className="mb-8">
-          <h1>Sign in</h1>
+          <h1>{addingAccount ? 'Add an account' : 'Sign in'}</h1>
           <p className="text-muted-foreground mt-3 text-sm leading-relaxed">
-            Use your existing SchoolSoft account.
+            {addingAccount
+              ? 'Sign in to another SchoolSoft account to save it in this browser.'
+              : searchParams.get('session') === 'expired'
+                ? 'Sign in to reconnect, or choose another saved account.'
+                : 'Use your existing SchoolSoft account.'}
           </p>
         </div>
         {serviceDown && (
@@ -519,13 +520,13 @@ function LoginPageInner() {
           <span>
             {isAuthV2Loading
               ? 'Opening SchoolSoft...'
-              : authLoading
+              : authLoading && !addingAccount
                 ? 'Checking your session...'
-                : isAuthenticated
+                : restoredSession
                   ? 'Opening your dashboard...'
                   : 'Continue with SchoolSoft'}
           </span>
-          {isAuthV2Loading || authLoading || isAuthenticated ? (
+          {isAuthV2Loading || (authLoading && !addingAccount) || restoredSession ? (
             <Loader2 size={17} className="shrink-0 motion-safe:animate-spin" aria-hidden="true" />
           ) : (
             <ArrowRight size={17} aria-hidden="true" />
@@ -643,6 +644,18 @@ function LoginPageInner() {
         </details>
         <div className="[&_a]:text-foreground [&_a]:decoration-border-strong mt-4 text-center text-sm [&_a]:inline-flex [&_a]:min-h-11 [&_a]:items-center [&_a]:underline [&_a]:underline-offset-4">
           <Link href="/login-help">Need help signing in?</Link>
+        </div>
+        <div className="border-border mt-5 border-t pt-3">
+          {addingAccount && isAuthenticated ? (
+            <Link
+              href="/dashboard"
+              className="text-muted-foreground hover:text-foreground inline-flex min-h-11 items-center gap-2 text-sm"
+            >
+              <ArrowLeft className="size-4" /> Back to your dashboard
+            </Link>
+          ) : (
+            <AccountSwitcher />
+          )}
         </div>
         <noscript>
           <p className="text-foreground mt-3 text-sm leading-normal">

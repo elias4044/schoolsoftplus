@@ -1,5 +1,8 @@
-import { NextResponse } from 'next/server';
+import { NextResponse, type NextRequest } from 'next/server';
 
+import { ACTIVE_ACCOUNT_COOKIE } from '@/lib/account-contract';
+
+import { activeAccount, scopeSessionCookies } from './accountCookies';
 import { applySessionCookieUpdates, getRequestSession } from './schoolsoft';
 import { assertDocumentId, InputError, isObject } from './validation';
 
@@ -26,6 +29,14 @@ export function withValidation<Args extends unknown[]>(
     try {
       const request = args[0] as Request | undefined;
       if (request?.url) {
+        const expectedAccount = request.headers.get('x-ssp-account');
+        if (
+          expectedAccount !== null &&
+          'cookies' in request &&
+          expectedAccount !== activeAccount(request as NextRequest)
+        ) {
+          throw new InputError('The active account changed. Reload this page and try again.', 409);
+        }
         const url = new URL(request.url);
         const school = request.headers.get('x-school') ?? url.searchParams.get('school');
         for (const key of ['week', 'year', 'orgid']) {
@@ -79,6 +90,8 @@ export function withValidation<Args extends unknown[]>(
       const cachedSession = getRequestSession(request);
       const session = cachedSession ? await cachedSession.catch(() => null) : null;
       if (session?.cookieUpdates) applySessionCookieUpdates(response, session.cookieUpdates);
+      if ('cookies' in request && !response.cookies.get(ACTIVE_ACCOUNT_COOKIE))
+        response = scopeSessionCookies(response, activeAccount(request as NextRequest));
     }
     if (!response.headers.has('Cache-Control'))
       response.headers.set('Cache-Control', 'private, no-store');

@@ -1,4 +1,6 @@
-﻿'use client';
+'use client';
+
+import { accountFetch } from '@/lib/browser-accounts';
 
 /**
  * ShareConversationPicker  (v2)
@@ -260,7 +262,7 @@ export default function ShareConversationPicker({ card, onClose }: Props) {
           : { type: 'flashdeck', deckId: card.deckId };
 
     try {
-      const res = await fetch(`/api/conversations/${conversationId}`, {
+      const res = await accountFetch(`/api/conversations/${conversationId}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ shareCard }),

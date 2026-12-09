@@ -1,5 +1,7 @@
 'use client';
 
+import { accountFetch } from '@/lib/browser-accounts';
+
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { AnimatePresence, AnimatePresence as AP, motion } from 'framer-motion';
@@ -72,7 +74,7 @@ export default function PeoplePage() {
     debounceRef.current = setTimeout(async () => {
       setSearching(true);
       try {
-        const res = await fetch(`/api/users/search?q=${encodeURIComponent(query)}`);
+        const res = await accountFetch(`/api/users/search?q=${encodeURIComponent(query)}`);
         const data = await res.json();
         if (data.success) setResults(data.users);
       } finally {
@@ -82,7 +84,7 @@ export default function PeoplePage() {
   }, [query]);
 
   const openDM = async (targetUsername: string) => {
-    const res = await fetch('/api/conversations', {
+    const res = await accountFetch('/api/conversations', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ targetUsername }),
@@ -98,7 +100,7 @@ export default function PeoplePage() {
   const sendFriendRequest = async (targetUsername: string) => {
     setRequestSending(targetUsername);
     try {
-      await fetch('/api/friends', {
+      await accountFetch('/api/friends', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ targetUsername }),
@@ -109,7 +111,7 @@ export default function PeoplePage() {
   };
 
   const respondFriendRequest = async (fromUsername: string, accept: boolean) => {
-    await fetch('/api/friends', {
+    await accountFetch('/api/friends', {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ fromUsername, accept }),

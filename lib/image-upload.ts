@@ -1,3 +1,5 @@
+import { accountFetch } from '@/lib/browser-accounts';
+
 export async function uploadImage(
   file: File,
   endpoint: '/api/pfp-upload' | '/api/msg-upload'
@@ -8,7 +10,7 @@ export async function uploadImage(
   const form = new FormData();
   form.append('image', file);
   const deadline = Date.now() + 120_000;
-  let response = await fetch(endpoint, {
+  let response = await accountFetch(endpoint, {
     method: 'POST',
     body: form,
     signal: AbortSignal.timeout(20_000),
@@ -22,7 +24,7 @@ export async function uploadImage(
     if (Date.now() >= deadline)
       throw new Error('Image scanning is taking too long. Please try again later.');
     await new Promise((resolve) => setTimeout(resolve, 1500));
-    response = await fetch(`${endpoint}?id=${encodeURIComponent(data.id)}`, {
+    response = await accountFetch(`${endpoint}?id=${encodeURIComponent(data.id)}`, {
       cache: 'no-store',
       signal: AbortSignal.timeout(20_000),
     });

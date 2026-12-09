@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 
+import { authV2CallbackUrl, authV2Origin } from '@/app/api/auth/v2/origin';
 import { makePkcePair, makeState } from '@/app/api/lib/mobileAuth';
 import { withValidation } from '@/app/api/lib/routeValidation';
 
@@ -23,11 +24,7 @@ export const GET = withValidation(async function GET(req: NextRequest) {
   const school = (searchParams.get('school') ?? 'engelska').trim();
   const orgid = (searchParams.get('orgid') ?? '18').trim();
 
-  /*  Determine callback URL  */
-  const appUrl =
-    process.env.NEXT_PUBLIC_APP_URL ??
-    `${req.headers.get('x-forwarded-proto') ?? 'https'}://${req.headers.get('host')}`;
-  const redirectUri = `${appUrl}/api/auth/v2/callback`;
+  const redirectUri = authV2CallbackUrl(authV2Origin(req));
 
   /*  Generate PKCE + state  */
   const { verifier, challenge } = makePkcePair();
@@ -45,7 +42,14 @@ export const GET = withValidation(async function GET(req: NextRequest) {
     `&orgid=${encodeURIComponent(orgid)}`;
 
   /*  Persist PKCE verifier + state in a short-lived cookie  */
-  const pkcePayload = JSON.stringify({ verifier, state, school, orgid, redirectUri });
+  const pkcePayload = JSON.stringify({
+    verifier,
+    state,
+    school,
+    orgid,
+    redirectUri,
+    add: searchParams.get('add') === '1',
+  });
 
   const res = NextResponse.redirect(authUrl);
   res.cookies.set('ssp_v2_pkce', pkcePayload, {

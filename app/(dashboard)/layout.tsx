@@ -6,11 +6,14 @@ import { useRouter } from 'next/navigation';
 import { motion } from 'framer-motion';
 import { Bot, Menu, Search } from 'lucide-react';
 
+import { LEGACY_ACCOUNT, NO_ACCOUNT } from '@/lib/account-contract';
 import { AuthProvider, useAuth } from '@/lib/auth-context';
+import { currentDocumentAccount } from '@/lib/browser-accounts';
 import { CallProvider } from '@/lib/call-context';
 import { NotificationProvider } from '@/lib/notification-context';
 import { UnreadProvider } from '@/lib/unread-context';
 import { menuIconButtonClassName } from '@/components/ui/menu-styles';
+import { AccountSwitcher } from '@/components/account-switcher';
 import { AiChatPanel } from '@/components/ai-chat-panel';
 import { CinematicTransition } from '@/components/CinematicTransition';
 import { CommandPalette, triggerCommandPalette } from '@/components/command-palette';
@@ -99,6 +102,7 @@ function MobileHeader({
         </button>
 
         <NotificationBell />
+        <AccountSwitcher compact />
         <button
           onClick={onAiOpen}
           className={menuIconButtonClassName}
@@ -120,7 +124,10 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (!isLoading && !isAuthenticated && !error) {
-      router.replace('/login');
+      const account = currentDocumentAccount();
+      router.replace(
+        account === LEGACY_ACCOUNT || account === NO_ACCOUNT ? '/login' : '/login?session=expired'
+      );
     }
   }, [isAuthenticated, isLoading, error, router]);
 

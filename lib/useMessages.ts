@@ -13,7 +13,7 @@ import {
 } from 'firebase/firestore';
 
 import { normalizeMessageIdentity, type AccountAliases } from './accountReferences';
-import { clientDb } from './firebase';
+import { getClientDb } from './firebase';
 import { useFirebaseAuth } from './useFirebaseAuth';
 
 /* ── Types (mirrored from messagingDb.ts) ──────────────── */
@@ -112,7 +112,7 @@ export function useConversations(username: string) {
     setLoading(true);
     setError(null);
     const q = query(
-      collection(clientDb, 'conversations_v1'),
+      collection(getClientDb(), 'conversations_v1'),
       where('participantIds', 'array-contains', username),
       orderBy('lastAt', 'desc'),
       limit(50)
@@ -202,7 +202,7 @@ export function useMessages(conversationId: string | null, aliases?: AccountAlia
 
     setLoading(true);
     const q = query(
-      collection(clientDb, 'messages_v1'),
+      collection(getClientDb(), 'messages_v1'),
       where('conversationId', '==', conversationId),
       orderBy('createdAt', 'asc'),
       limitToLast(100)

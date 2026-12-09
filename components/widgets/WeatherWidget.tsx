@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 
 import { apiFetch } from '@/lib/api-client';
+import { localAccountKey } from '@/lib/browser-accounts';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import type { WeatherData } from '@/app/api/weather/route';
@@ -46,7 +47,7 @@ export default function WeatherWidget() {
     queueMicrotask(() => {
       if (!active) return;
       try {
-        const saved = localStorage.getItem(storageKey);
+        const saved = localStorage.getItem(localAccountKey(storageKey));
         if (saved) {
           setCity(saved);
           setLoading(true);
@@ -71,8 +72,8 @@ export default function WeatherWidget() {
         setSearching(false);
         try {
           const saved = new URLSearchParams(params).get('city');
-          if (saved) localStorage.setItem(storageKey, saved);
-          else localStorage.removeItem(storageKey);
+          if (saved) localStorage.setItem(localAccountKey(storageKey), saved);
+          else localStorage.removeItem(localAccountKey(storageKey));
         } catch {
           // The current forecast is still available for this visit.
         }

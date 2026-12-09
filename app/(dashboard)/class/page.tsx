@@ -1,5 +1,7 @@
 'use client';
 
+import { accountFetch } from '@/lib/browser-accounts';
+
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
@@ -231,7 +233,7 @@ export default function ClassPage() {
     setLoadingStudents(true);
     setErrorStudents(null);
     try {
-      const res = await fetch('/api/people/class');
+      const res = await accountFetch('/api/people/class');
       const data = await res.json();
       if (data.success) setStudents(data.students);
       else setErrorStudents(data.error ?? 'Failed to load students.');
@@ -246,7 +248,7 @@ export default function ClassPage() {
     setLoadingStaff(true);
     setErrorStaff(null);
     try {
-      const res = await fetch('/api/people/staff');
+      const res = await accountFetch('/api/people/staff');
       const data = await res.json();
       if (data.success) {
         setSections(data.sections);
