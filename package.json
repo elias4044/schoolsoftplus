@@ -24,7 +24,8 @@
     "dev:vinext": "vite dev --port 3001",
     "build:vinext": "vite build",
     "start:vinext": "vite preview",
-    "deploy:vinext": "vinext-cloudflare deploy"
+    "deploy:vinext": "vinext-cloudflare deploy",
+    "deploy:preview": "cf previews deploy --prebuilt"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",
