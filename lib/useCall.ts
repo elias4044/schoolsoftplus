@@ -21,7 +21,7 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 
-import { clientDb } from './firebase';
+import { getClientDb } from './firebase';
 import { useCallAudio, type CallAudioControls } from './useCallAudio';
 import { useFirebaseAuth } from './useFirebaseAuth';
 
@@ -173,14 +173,14 @@ export function useCall(): UseCallReturn {
       if (markEnded && endedCallId) {
         try {
           const callId = endedCallId;
-          const batch = writeBatch(clientDb);
+          const batch = writeBatch(getClientDb());
           const [callerSnap, calleeSnap] = await Promise.all([
-            getDocs(collection(clientDb, 'calls_v1', callId, 'callerCandidates')),
-            getDocs(collection(clientDb, 'calls_v1', callId, 'calleeCandidates')),
+            getDocs(collection(getClientDb(), 'calls_v1', callId, 'callerCandidates')),
+            getDocs(collection(getClientDb(), 'calls_v1', callId, 'calleeCandidates')),
           ]);
           callerSnap.docs.forEach((d) => batch.delete(d.ref));
           calleeSnap.docs.forEach((d) => batch.delete(d.ref));
-          batch.delete(doc(clientDb, 'calls_v1', callId));
+          batch.delete(doc(getClientDb(), 'calls_v1', callId));
           await batch.commit();
         } catch {
           /* ignore — may already be deleted by the other party */
@@ -285,11 +285,11 @@ export function useCall(): UseCallReturn {
         pcRef.current = pc;
         stream.getTracks().forEach((t) => pc.addTrack(t, stream));
 
-        const callDocRef = doc(collection(clientDb, 'calls_v1'));
+        const callDocRef = doc(collection(getClientDb(), 'calls_v1'));
         callIdRef.current = callDocRef.id;
 
         const callerCandidatesRef = collection(
-          clientDb,
+          getClientDb(),
           'calls_v1',
           callDocRef.id,
           'callerCandidates'
@@ -365,7 +365,7 @@ export function useCall(): UseCallReturn {
 
         // Listen for callee's ICE candidates — buffer if answer not yet applied
         const calleeCandidatesRef = collection(
-          clientDb,
+          getClientDb(),
           'calls_v1',
           callDocRef.id,
           'calleeCandidates'
@@ -425,7 +425,7 @@ export function useCall(): UseCallReturn {
         callIdRef.current = callId;
         setSession({ callId, remoteUsername: callerUserId, isOutgoing: false });
 
-        const callDocRef = doc(clientDb, 'calls_v1', callId);
+        const callDocRef = doc(getClientDb(), 'calls_v1', callId);
         const callSnap = await getDoc(callDocRef);
         if (pcRef.current !== pc) return;
         if (!callSnap.exists()) throw new Error('Call session not found.');
@@ -441,7 +441,7 @@ export function useCall(): UseCallReturn {
 
         const answer = await pc.createAnswer();
 
-        const calleeCandidatesRef = collection(clientDb, 'calls_v1', callId, 'calleeCandidates');
+        const calleeCandidatesRef = collection(getClientDb(), 'calls_v1', callId, 'calleeCandidates');
         pc.onicecandidate = async (event) => {
           if (event.candidate) {
             await addDoc(calleeCandidatesRef, event.candidate.toJSON()).catch(() => {});
@@ -460,7 +460,7 @@ export function useCall(): UseCallReturn {
         setPhase('connecting');
 
         // Caller's ICE candidates — remote desc is already set so add directly
-        const callerCandidatesRef = collection(clientDb, 'calls_v1', callId, 'callerCandidates');
+        const callerCandidatesRef = collection(getClientDb(), 'calls_v1', callId, 'callerCandidates');
         const unsubCaller = onSnapshot(callerCandidatesRef, (snap) => {
           snap.docChanges().forEach(async (change) => {
             if (change.type === 'added') {
@@ -513,17 +513,17 @@ export function useCall(): UseCallReturn {
     try {
       // Signal "declined" first so the caller sees the explicit status,
       // then clean up the document after a brief delay.
-      await updateDoc(doc(clientDb, 'calls_v1', callId), { status: 'declined' });
+      await updateDoc(doc(getClientDb(), 'calls_v1', callId), { status: 'declined' });
       setTimeout(async () => {
         try {
-          await deleteDoc(doc(clientDb, 'calls_v1', callId));
+          await deleteDoc(doc(getClientDb(), 'calls_v1', callId));
         } catch {
           /* ignore */
         }
       }, 1_500);
     } catch {
       try {
-        await deleteDoc(doc(clientDb, 'calls_v1', callId));
+        await deleteDoc(doc(getClientDb(), 'calls_v1', callId));
       } catch {
         /* ignore */
       }
@@ -536,7 +536,7 @@ export function useCall(): UseCallReturn {
     setPhase('ended');
     const cleaning = cleanup(true);
     if (callId)
-      await updateDoc(doc(clientDb, 'calls_v1', callId), { status: 'ended' }).catch(() => {});
+      await updateDoc(doc(getClientDb(), 'calls_v1', callId), { status: 'ended' }).catch(() => {});
     await cleaning;
   }, [cleanup]);
 
@@ -644,7 +644,7 @@ export function useGroupCall(): UseGroupCallReturn {
       myUsernameRef.current = '';
       if (removeFromFirestore && callId) {
         try {
-          const callRef = doc(clientDb, 'group_calls_v2', callId);
+          const callRef = doc(getClientDb(), 'group_calls_v2', callId);
           const callSnap = await getDoc(callRef);
           if (callSnap.exists()) {
             const remaining = (callSnap.data().participantIds as string[]).filter(
@@ -658,20 +658,20 @@ export function useGroupCall(): UseGroupCallReturn {
           }
 
           // Delete connection documents for this user
-          const connectionsRef = collection(clientDb, 'group_calls_v2', callId, 'connections');
+          const connectionsRef = collection(getClientDb(), 'group_calls_v2', callId, 'connections');
           const [asInit, asResp] = await Promise.all([
             getDocs(query(connectionsRef, where('initiatorUserId', '==', myUsername))),
             getDocs(query(connectionsRef, where('responderUserId', '==', myUsername))),
           ]);
-          const batch = writeBatch(clientDb);
+          const batch = writeBatch(getClientDb());
           for (const d of [...asInit.docs, ...asResp.docs]) {
             const key = d.id;
             const [fromI, fromR] = await Promise.all([
               getDocs(
-                collection(clientDb, 'group_calls_v2', callId, 'connections', key, 'fromInitiator')
+                collection(getClientDb(), 'group_calls_v2', callId, 'connections', key, 'fromInitiator')
               ),
               getDocs(
-                collection(clientDb, 'group_calls_v2', callId, 'connections', key, 'fromResponder')
+                collection(getClientDb(), 'group_calls_v2', callId, 'connections', key, 'fromResponder')
               ),
             ]);
             fromI.docs.forEach((c) => batch.delete(c.ref));
@@ -740,7 +740,7 @@ export function useGroupCall(): UseGroupCallReturn {
 
       const iceColl = isInitiator
         ? collection(
-            clientDb,
+            getClientDb(),
             'group_calls_v2',
             callId,
             'connections',
@@ -748,7 +748,7 @@ export function useGroupCall(): UseGroupCallReturn {
             'fromInitiator'
           )
         : collection(
-            clientDb,
+            getClientDb(),
             'group_calls_v2',
             callId,
             'connections',
@@ -810,7 +810,7 @@ export function useGroupCall(): UseGroupCallReturn {
       localStream.getTracks().forEach((t) => entry.pc.addTrack(t, localStream));
       peersRef.current.set(peerUsername, entry);
 
-      const connectionRef = doc(clientDb, 'group_calls_v2', callId, 'connections', connectionKey);
+      const connectionRef = doc(getClientDb(), 'group_calls_v2', callId, 'connections', connectionKey);
 
       try {
         const offer = await entry.pc.createOffer();
@@ -845,7 +845,7 @@ export function useGroupCall(): UseGroupCallReturn {
         entry.unsubs.push(unsubConn);
 
         const fromResponderRef = collection(
-          clientDb,
+          getClientDb(),
           'group_calls_v2',
           callId,
           'connections',
@@ -884,7 +884,7 @@ export function useGroupCall(): UseGroupCallReturn {
       localStream.getTracks().forEach((t) => entry.pc.addTrack(t, localStream));
       peersRef.current.set(initiatorUsername, entry);
 
-      const connectionRef = doc(clientDb, 'group_calls_v2', callId, 'connections', connectionKey);
+      const connectionRef = doc(getClientDb(), 'group_calls_v2', callId, 'connections', connectionKey);
 
       try {
         await entry.pc.setRemoteDescription(new RTCSessionDescription(offerData));
@@ -898,7 +898,7 @@ export function useGroupCall(): UseGroupCallReturn {
         });
 
         const fromInitiatorRef = collection(
-          clientDb,
+          getClientDb(),
           'group_calls_v2',
           callId,
           'connections',
@@ -929,7 +929,7 @@ export function useGroupCall(): UseGroupCallReturn {
   /*  subscribe to Firestore group call events  */
   const subscribeToGroupCall = useCallback(
     (callId: string, myUsername: string) => {
-      const callRef = doc(clientDb, 'group_calls_v2', callId);
+      const callRef = doc(getClientDb(), 'group_calls_v2', callId);
 
       const unsubCall = onSnapshot(callRef, (snap) => {
         if (!snap.exists() || snap.data().status === 'ended') {
@@ -942,7 +942,7 @@ export function useGroupCall(): UseGroupCallReturn {
       });
       unsubsRef.current.push(unsubCall);
 
-      const connectionsRef = collection(clientDb, 'group_calls_v2', callId, 'connections');
+      const connectionsRef = collection(getClientDb(), 'group_calls_v2', callId, 'connections');
       const incomingQuery = query(connectionsRef, where('responderUserId', '==', myUsername));
       const unsubConns = onSnapshot(incomingQuery, (snap) => {
         snap.docChanges().forEach(async (change) => {
@@ -977,7 +977,7 @@ export function useGroupCall(): UseGroupCallReturn {
         const stream = await requestMicrophone();
         localStreamRef.current = stream;
 
-        const callDocRef = doc(collection(clientDb, 'group_calls_v2'));
+        const callDocRef = doc(collection(getClientDb(), 'group_calls_v2'));
         callIdRef.current = callDocRef.id;
 
         await setDoc(callDocRef, {
@@ -1027,8 +1027,8 @@ export function useGroupCall(): UseGroupCallReturn {
         localStreamRef.current = stream;
         callIdRef.current = callId;
 
-        const callRef = doc(clientDb, 'group_calls_v2', callId);
-        const existingParticipants = await runTransaction(clientDb, async (tx) => {
+        const callRef = doc(getClientDb(), 'group_calls_v2', callId);
+        const existingParticipants = await runTransaction(getClientDb(), async (tx) => {
           const snap = await tx.get(callRef);
           if (!snap.exists()) throw new Error('Call not found.');
           const data = snap.data();
@@ -1158,7 +1158,7 @@ export function useIncomingCall(username: string): IncomingCall | null {
     if (!ready || !fbUser || !username) return;
 
     const q = query(
-      collection(clientDb, 'calls_v1'),
+      collection(getClientDb(), 'calls_v1'),
       where('calleeUserId', '==', username),
       where('status', '==', 'ringing')
     );
@@ -1219,7 +1219,7 @@ export function useActiveGroupCallForConversation(
     }
 
     const q = query(
-      collection(clientDb, 'group_calls_v2'),
+      collection(getClientDb(), 'group_calls_v2'),
       where('conversationId', '==', conversationId),
       where('status', '==', 'active')
     );

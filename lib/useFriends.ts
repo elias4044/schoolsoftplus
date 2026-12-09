@@ -5,7 +5,7 @@ import { accountFetch } from '@/lib/browser-accounts';
 import { useEffect, useRef, useState } from 'react';
 import { collection, onSnapshot, query, Unsubscribe, where } from 'firebase/firestore';
 
-import { clientDb } from './firebase';
+import { getClientDb } from './firebase';
 import { useFirebaseAuth } from './useFirebaseAuth';
 
 /* ── Types ─────────────────────────────────────────────────── */
@@ -45,7 +45,7 @@ export function useFriends(username: string) {
     }
     setLoading(true);
 
-    const friendships_col = collection(clientDb, 'friendships_v1');
+    const friendships_col = collection(getClientDb(), 'friendships_v1');
 
     const qA = query(friendships_col, where('userAId', '==', username));
     const qB = query(friendships_col, where('userBId', '==', username));

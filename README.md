@@ -170,12 +170,22 @@ bun run start:vinext     # Run the production build in the local Workers runtime
 bun run deploy:vinext    # Build and deploy to the configured Worker
 ```
 
+For **Workers Builds** connected to Git, enter the following commands in the
+Worker’s build settings.
+
+| Setting | Command |
+| --- | --- |
+| Build command | `bun run build:vinext` |
+| Deploy command | `bun run deploy:vinext --skip-build` |
+
 - For local development, put the server bindings in `.dev.vars` or use the
   existing `.env` files. If `.dev.vars` exists, include every local server secret
   there. A mode-specific file such as `.dev.vars.production` takes precedence.
-- Set the `NEXT_PUBLIC_*` variables in the build environment or `.env.production`.
-  These include the Firebase Web settings and the public app URL. Set the local
-  app URL to `http://localhost:3001` when using the Worker development server.
+- Set the `NEXT_PUBLIC_*` variables in the Workers Builds environment or local
+  `.env.production`. Use the Firebase Web app settings listed in `.env.example`.
+  The web API key and project ID are required for browser features that use
+  Firebase. Set the local app URL to `http://localhost:3001` when using the Worker
+  development server.
 - For production, configure the Worker secrets declared in `cloudflare.config.ts`.
   `FIREBASE_SERVICE_ACCOUNT_KEY` is required for database access. Preserve the
   existing `PASSKEY_ENCRYPTION_KEY` when migrating passkeys. Remove declarations

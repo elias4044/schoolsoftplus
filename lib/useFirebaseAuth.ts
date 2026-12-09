@@ -3,20 +3,19 @@
 import { accountFetch } from '@/lib/browser-accounts';
 
 import { useEffect, useRef, useState } from 'react';
-import { onAuthStateChanged, signInWithCustomToken, User } from 'firebase/auth';
+import { onAuthStateChanged, signInWithCustomToken, type Auth, type User } from 'firebase/auth';
 
-import { clientAuth } from './firebase';
+import { getClientAuth } from './firebase';
 
 type Subscriber = (state: { fbUser: User | null; ready: boolean }) => void;
 
-let sharedUser: User | null = clientAuth.currentUser;
+let sharedUser: User | null = null;
 let sharedReady = false;
 let authObserverAttached = false;
-let refreshTimer: ReturnType<typeof setInterval> | null = null;
 let refreshPromise: Promise<void> | null = null;
 const subscribers = new Set<Subscriber>();
 
-async function signInShared() {
+async function signInShared(auth: Auth) {
   if (refreshPromise) return refreshPromise;
 
   refreshPromise = (async () => {
@@ -24,7 +23,7 @@ async function signInShared() {
       const res = await accountFetch('/api/firebase-token');
       const data = await res.json();
       if (data.success && data.token) {
-        await signInWithCustomToken(clientAuth, data.token);
+        await signInWithCustomToken(auth, data.token);
       }
     } catch (err) {
       console.error('[useFirebaseAuth] sign-in error:', err);
@@ -44,33 +43,28 @@ function emitAuthState() {
 }
 
 function ensureAuthBootstrap() {
-  if (!authObserverAttached) {
-    authObserverAttached = true;
-    onAuthStateChanged(clientAuth, async (user) => {
-      sharedUser = user;
-      sharedReady = false;
-      if (user) {
-        try {
-          const token = await user.getIdTokenResult();
-          if (sharedUser?.uid !== user.uid) return;
-          sharedReady = token.claims.identityVersion === 2;
-        } catch {
-          console.error('[useFirebaseAuth] Could not verify Firebase identity');
-        }
-      }
-      emitAuthState();
-    });
-  }
+  if (authObserverAttached) return;
+  const auth = getClientAuth();
+  if (!auth) return;
 
-  if (!refreshTimer) {
-    void signInShared();
-    refreshTimer = setInterval(
-      () => {
-        void signInShared();
-      },
-      55 * 60 * 1000
-    );
-  }
+  authObserverAttached = true;
+  onAuthStateChanged(auth, async (user) => {
+    sharedUser = user;
+    sharedReady = false;
+    if (user) {
+      try {
+        const token = await user.getIdTokenResult();
+        if (sharedUser?.uid !== user.uid) return;
+        sharedReady = token.claims.identityVersion === 2;
+      } catch {
+        console.error('[useFirebaseAuth] Could not verify Firebase identity');
+      }
+    }
+    emitAuthState();
+  });
+
+  void signInShared(auth);
+  setInterval(() => void signInShared(auth), 55 * 60 * 1000);
 }
 
 /**
