@@ -1,118 +1,142 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { BookOpen, CalendarDays, Clock, MapPin } from 'lucide-react';
+import Link from 'next/link';
+import { ArrowUpRight, Clock3, MapPin } from 'lucide-react';
 
-import { apiFetch } from '@/lib/api-client';
-import { cn } from '@/lib/utils';
+import { readCache, useCachedResource } from '@/lib/cache';
+import { fetchSchedule, scheduleKey } from '@/lib/cache/schedule';
+import { getWeekBounds, localDateKey, toMinutes, type Lesson } from '@/lib/schedule-utils';
 import type { WidgetSize } from '@/lib/widgets/types';
 
-import {
-  widgetDetailClassName,
-  WidgetEmpty,
-  WidgetItemIcon,
-  widgetListClassName,
-  WidgetLoading,
-  widgetRowClassName,
-  widgetTitleClassName,
-} from './WidgetContent';
+import { WidgetContent, WidgetRow, WidgetTag } from './WidgetContent';
 
-interface ScheduleEvent {
-  eventId?: number | string;
-  name?: string;
-  title?: string;
-  subject?: string;
-  room?: string;
-  location?: string;
-  startDate?: string;
-  endDate?: string;
-  start?: string;
-  end?: string;
+const weekday = new Intl.DateTimeFormat('en-GB', { weekday: 'long', timeZone: 'UTC' });
+
+export function useDashboardSchedule(week: number) {
+  const key = scheduleKey(week);
+  return useCachedResource<Lesson[]>(key, (force) => {
+    const cached = readCache<Lesson[]>(key);
+    return !force && cached && Date.now() - cached.savedAt < 60_000
+      ? Promise.resolve(cached.data)
+      : fetchSchedule(week);
+  });
 }
 
-const timeFormat = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' });
+function useTodaySchedule() {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const update = () => setNow(new Date());
+    const timer = window.setInterval(update, 15_000);
+    window.addEventListener('focus', update);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', update);
+    };
+  }, []);
+  const { week } = getWeekBounds(0);
+  return {
+    resource: useDashboardSchedule(week),
+    date: localDateKey(now),
+    time: now.toTimeString().slice(0, 5),
+  };
+}
 
 export default function ScheduleWidget({ size }: { size: WidgetSize }) {
-  const [events, setEvents] = useState<ScheduleEvent[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [failed, setFailed] = useState(false);
-  const [now, setNow] = useState(() => new Date());
-
-  useEffect(() => {
-    apiFetch<{ schedule?: ScheduleEvent[] }>('/api/schedule')
-      .then((response) => setEvents(Array.isArray(response.schedule) ? response.schedule : []))
-      .catch(() => setFailed(true))
-      .finally(() => setLoading(false));
-  }, []);
-
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(new Date()), 30_000);
-    return () => window.clearInterval(timer);
-  }, []);
-
-  if (loading) return <WidgetLoading />;
-  if (failed) return <WidgetEmpty icon={CalendarDays}>Schedule could not be loaded.</WidgetEmpty>;
-
-  const today = now.toDateString();
-  const lessons = events.flatMap((event) => {
-    const start = new Date(event.startDate ?? event.start ?? '');
-    const end = new Date(event.endDate ?? event.end ?? '');
-    return start.toDateString() === today ? [{ event, start, end }] : [];
-  });
-  if (!lessons.length) return <WidgetEmpty icon={CalendarDays}>No lessons today.</WidgetEmpty>;
-
-  const firstUpcoming = lessons.findIndex(({ end }) => end > now);
+  const { resource, date, time } = useTodaySchedule();
   const compact = size.endsWith('x1');
-  const visible = compact && firstUpcoming > 0 ? lessons.slice(firstUpcoming) : lessons;
-
   return (
-    <ol className={widgetListClassName}>
-      {visible.map(({ event, start, end }, index) => {
-        const active = start <= now && now < end;
-        const next = !active && start > now && index === (compact ? 0 : firstUpcoming);
-        const room = event.room ?? event.location;
-
+    <WidgetContent resource={resource} empty="No lessons scheduled today.">
+      {(lessons) => {
+        const today = lessons.filter((lesson) => lesson.date === date);
+        if (!today.length) return null;
+        const remaining = today.filter((lesson) => lesson.end > time);
+        const visible = compact && remaining.length ? remaining : today;
         return (
-          <li
-            key={event.eventId ?? start.getTime()}
-            className={cn(widgetRowClassName, active && 'bg-brand-dim rounded-md')}
-          >
-            <WidgetItemIcon icon={BookOpen} className={active ? 'text-brand-strong' : undefined} />
-            <div className="min-w-0 flex-1">
-              <p className={cn(widgetTitleClassName, 'break-words')}>
-                {event.name ?? event.title ?? event.subject ?? 'Lesson'}
-              </p>
-              <div
-                className={cn(
-                  widgetDetailClassName,
-                  'mt-1 flex flex-wrap items-center gap-x-2 gap-y-1'
-                )}
-              >
-                <span className="inline-flex items-center gap-1 tabular-nums">
-                  <Clock aria-hidden="true" className="size-3.5" />
-                  <time dateTime={start.toISOString()}>{timeFormat.format(start)}</time>
-                  {Number.isFinite(end.getTime()) && (
-                    <>
-                      - <time dateTime={end.toISOString()}>{timeFormat.format(end)}</time>
-                    </>
-                  )}
+          <>
+            {!compact && (
+              <div className="widgetToolbar">
+                <span>
+                  {today.length} {today.length === 1 ? 'lesson' : 'lessons'}
                 </span>
-                {room && (
-                  <span className="inline-flex min-w-0 items-center gap-1">
-                    <MapPin aria-hidden="true" className="size-3.5 shrink-0" />
-                    <span className="break-words">{room}</span>
-                  </span>
-                )}
-                {(active || next) && (
-                  <span className="text-brand-strong font-semibold">
-                    {active ? 'In progress' : 'Up next'}
-                  </span>
-                )}
+                <span>
+                  {remaining.length ? `${remaining.length} left today` : 'School day finished'}
+                </span>
               </div>
-            </div>
-          </li>
+            )}
+            {visible.map((lesson) => {
+              const active = lesson.start <= time && time < lesson.end;
+              return (
+                <WidgetRow
+                  key={lesson.eventId}
+                  title={lesson.name}
+                  leading={
+                    <span className="widgetTimelineTime" data-active={active || undefined}>
+                      {lesson.start}
+                      <span>{lesson.end}</span>
+                    </span>
+                  }
+                  detail={[lesson.room, lesson.teacher].filter(Boolean).join(' / ')}
+                  aside={active ? <WidgetTag active>Now</WidgetTag> : undefined}
+                />
+              );
+            })}
+          </>
         );
-      })}
-    </ol>
+      }}
+    </WidgetContent>
+  );
+}
+
+export function NextLessonWidget() {
+  const { resource, date, time } = useTodaySchedule();
+  return (
+    <WidgetContent resource={resource} empty="No more lessons on this week's timetable.">
+      {(lessons) => {
+        const lesson =
+          lessons.find((entry) => entry.date === date && entry.end > time) ??
+          lessons.find((entry) => entry.date > date);
+        if (!lesson) return null;
+        const active = lesson.date === date && lesson.start <= time;
+        const day =
+          lesson.date === date ? 'Today' : weekday.format(new Date(lesson.date + 'T00:00:00Z'));
+        const duration = toMinutes(lesson.end) - toMinutes(lesson.start);
+        const elapsed = toMinutes(time) - toMinutes(lesson.start);
+        return (
+          <Link
+            href="/schedule"
+            className="widgetFeatureLink focus-visible:ring-ring block rounded-lg px-3 py-2.5 transition-colors outline-none focus-visible:ring-2"
+          >
+            <span className="flex items-center justify-between gap-2">
+              <WidgetTag active={active}>{active ? 'In progress' : day}</WidgetTag>
+              <ArrowUpRight aria-hidden className="text-muted-foreground size-4 shrink-0" />
+            </span>
+            <span className="mt-1 block truncate text-xl leading-snug font-semibold tracking-tight">
+              {lesson.name}
+            </span>
+            <span className="text-muted-foreground mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs tabular-nums">
+              <span className="inline-flex items-center gap-1">
+                <Clock3 aria-hidden className="size-3.5" />
+                {lesson.start} - {lesson.end}
+              </span>
+              {lesson.room && (
+                <span className="inline-flex min-w-0 items-center gap-1">
+                  <MapPin aria-hidden className="size-3.5 shrink-0" />
+                  <span className="truncate">{lesson.room}</span>
+                </span>
+              )}
+            </span>
+            {active && duration > 0 && (
+              <progress
+                className="widgetLessonProgress"
+                aria-label="Lesson progress"
+                value={Math.min(elapsed, duration)}
+                max={duration}
+              />
+            )}
+          </Link>
+        );
+      }}
+    </WidgetContent>
   );
 }
