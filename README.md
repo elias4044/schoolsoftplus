@@ -175,8 +175,12 @@ Worker’s build settings.
 
 | Setting | Command |
 | --- | --- |
-| Build command | `bun run build:vinext` |
+| Build command | `bun run build` |
 | Deploy command | `bun run deploy:vinext --skip-build` |
+
+Workers Builds sets `WORKERS_CI=1`, so `bun run build` selects vinext there.
+The same command uses Next.js outside Workers Builds. Use `bun run build:vinext`
+to explicitly build a Worker locally.
 
 - For local development, put the server bindings in `.dev.vars` or use the
   existing `.env` files. If `.dev.vars` exists, include every local server secret
