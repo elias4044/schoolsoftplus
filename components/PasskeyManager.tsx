@@ -1,5 +1,7 @@
 'use client';
 
+import { accountFetch } from '@/lib/browser-accounts';
+
 import { useEffect, useState } from 'react';
 import {
   browserSupportsWebAuthn,
@@ -46,7 +48,7 @@ export default function PasskeyManager() {
   async function fetchCredentials() {
     setLoading(true);
     try {
-      const res = await fetch('/api/auth/passkey/credentials');
+      const res = await accountFetch('/api/auth/passkey/credentials');
       const data = await res.json();
       if (data.success) setCredentials(data.credentials);
     } catch {
@@ -78,7 +80,7 @@ export default function PasskeyManager() {
 
     try {
       // 1. Get options from server
-      const beginRes = await fetch('/api/auth/passkey/register/begin', { method: 'POST' });
+      const beginRes = await accountFetch('/api/auth/passkey/register/begin', { method: 'POST' });
       const beginData = await beginRes.json();
       if (!beginData.success) throw new Error(beginData.error ?? 'Failed to start registration.');
 
@@ -97,7 +99,7 @@ export default function PasskeyManager() {
       setRegisterStep('saving');
 
       // 3. Send result to server
-      const completeRes = await fetch('/api/auth/passkey/register/complete', {
+      const completeRes = await accountFetch('/api/auth/passkey/register/complete', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ response: attResp, deviceName: deviceName.trim() || suggestedName }),
@@ -118,7 +120,7 @@ export default function PasskeyManager() {
     setDeletingId(id);
     setDeleteError(null);
     try {
-      const res = await fetch(`/api/auth/passkey/credentials/${encodeURIComponent(id)}`, {
+      const res = await accountFetch(`/api/auth/passkey/credentials/${encodeURIComponent(id)}`, {
         method: 'DELETE',
       });
       const data = await res.json();

@@ -1,5 +1,7 @@
 'use client';
 
+import { localAccountKey } from '@/lib/browser-accounts';
+
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
@@ -85,8 +87,8 @@ const CALM = 'var(--subject-data)';
 
 function patchPrefs(next: Record<string, unknown>) {
   try {
-    const cur = JSON.parse(localStorage.getItem(PREFS_KEY) ?? '{}') ?? {};
-    localStorage.setItem(PREFS_KEY, JSON.stringify({ ...cur, ...next }));
+    const cur = JSON.parse(localStorage.getItem(localAccountKey(PREFS_KEY)) ?? '{}') ?? {};
+    localStorage.setItem(localAccountKey(PREFS_KEY), JSON.stringify({ ...cur, ...next }));
   } catch {
     /* storage unavailable */
   }
@@ -485,10 +487,10 @@ function SubjectsView({ active }: { active: boolean }) {
   /* Restore prefs + pins */
   useIsoLayoutEffect(() => {
     try {
-      const p = JSON.parse(localStorage.getItem(PREFS_KEY) ?? 'null');
+      const p = JSON.parse(localStorage.getItem(localAccountKey(PREFS_KEY)) ?? 'null');
       if (p?.view === 'grid' || p?.view === 'list') setView(p.view);
       if (p?.sort === 'name' || p?.sort === 'unread' || p?.sort === 'due') setSort(p.sort);
-      const stored = JSON.parse(localStorage.getItem(PINS_KEY) ?? '[]');
+      const stored = JSON.parse(localStorage.getItem(localAccountKey(PINS_KEY)) ?? '[]');
       if (Array.isArray(stored)) setPins(stored.map(String));
     } catch {
       /* defaults are fine */
@@ -499,7 +501,7 @@ function SubjectsView({ active }: { active: boolean }) {
     setPins((prev) => {
       const next = prev.includes(id) ? prev.filter((p) => p !== id) : [...prev, id];
       try {
-        localStorage.setItem(PINS_KEY, JSON.stringify(next));
+        localStorage.setItem(localAccountKey(PINS_KEY), JSON.stringify(next));
       } catch {
         /* ignore */
       }
@@ -1182,7 +1184,7 @@ export default function SubjectsPage() {
 
   useIsoLayoutEffect(() => {
     try {
-      const p = JSON.parse(localStorage.getItem(PREFS_KEY) ?? 'null');
+      const p = JSON.parse(localStorage.getItem(localAccountKey(PREFS_KEY)) ?? 'null');
       if (p?.tab === 'completed') {
         setTab('completed');
         setCompletedVisited(true);

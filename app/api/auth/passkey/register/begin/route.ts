@@ -1,4 +1,5 @@
 import crypto from 'crypto';
+import { getSessionCookie } from '@/app/api/lib/accountCookies';
 import { NextRequest, NextResponse } from 'next/server';
 import { generateRegistrationOptions } from '@simplewebauthn/server';
 
@@ -26,7 +27,7 @@ export const POST = withValidation(async function POST(req: NextRequest) {
   }
 
   const { username, school } = sess;
-  const orgId = req.cookies.get('ssp_ss_orgid')?.value ?? '18';
+  const orgId = getSessionCookie(req, 'ssp_ss_orgid') ?? '18';
   const userHandle = makeUserHandle(sess.userId, school);
 
   const { rpID, rpName } = getRpConfig();

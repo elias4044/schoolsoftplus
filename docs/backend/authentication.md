@@ -35,7 +35,7 @@ This creates seven-day classic session cookies, including server-only JSESSIONID
 
 ## Browser AuthV2 and refresh
 
-Both initiation routes accept `school=engelska` and `orgid=18` defaults. The callback base is `NEXT_PUBLIC_APP_URL`, otherwise forwarded protocol (default HTTPS) plus Host. The handler stores `{verifier,state,school,orgid,redirectUri}` in an HttpOnly `ssp_v2_pkce` cookie for ten minutes and redirects to SchoolSoft using client `eApp`. External initiation constructs a SAML RelayState.
+Both initiation routes accept `school=engelska` and `orgid=18` defaults. The callback stays on the HTTPS domain where the user starts sign-in. Both `ssp.elias4044.com` and `ssp.e4044.com` are recognized, including when a reverse proxy forwards the public host. Set `NEXT_PUBLIC_APP_URL` to register a custom deployment origin and provide a fallback. The handler stores `{verifier,state,school,orgid,redirectUri}` in an HttpOnly `ssp_v2_pkce` cookie for ten minutes and redirects to SchoolSoft using client `eApp`. External initiation constructs a SAML RelayState.
 
 The callback accepts `code`, `state`, and optional `error`. It checks the cookie and state, exchanges code plus verifier, verifies the account through the EVA-to-browser-session bridge, migrates it, and synchronizes any stored passkey refresh token. It attempts a second browser-session exchange, records login statistics, sets tokens/cookies, clears PKCE state on success, and redirects to `/dashboard?init`. Expected OAuth failures redirect to `/login?authv2_error=...`; unhandled exceptions still use the shared JSON error wrapper.
 

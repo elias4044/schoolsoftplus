@@ -1,23 +1,34 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
+import { localAccountKey } from '@/lib/browser-accounts';
+
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import {
   AlertCircle,
+  Cloud,
+  CloudDrizzle,
+  CloudFog,
+  CloudLightning,
+  CloudRain,
+  CloudSnow,
+  CloudSun,
   Droplets,
   MapPin,
+  Moon,
   Navigation,
   RefreshCw,
   Search,
+  Sun,
   Thermometer,
   Wind,
   X,
 } from 'lucide-react';
 
 import { cn } from '@/lib/utils';
-import type { WidgetSize } from '@/lib/widgets/types';
+import { menuIconButtonClassName } from '@/components/ui/menu-styles';
 
-/* ---------- types ---------- */
+import { WidgetLoading } from './WidgetContent';
+
 interface WeatherData {
   city: string;
   country: string;
@@ -28,546 +39,263 @@ interface WeatherData {
   condition: string;
   description: string;
   isDay: boolean;
-  sunrise: number;
-  sunset: number;
-  timezone: string;
-  dt: number;
 }
 
-type LoadState = 'idle' | 'loading' | 'ok' | 'error' | 'denied';
-
-/* ---------- OWM condition → visual config ---------- */
-const CONDITION_CONFIG: Record<string, { emoji: string; gradient: string; accent: string }> = {
-  Clear: {
-    emoji: '☀️',
-    gradient: 'from-amber-500/20 via-orange-400/10 to-transparent',
-    accent: 'oklch(0.82 0.18 75)',
-  },
-  Clouds: {
-    emoji: '☁️',
-    gradient: 'from-slate-400/20 via-slate-500/10 to-transparent',
-    accent: 'oklch(0.72 0.03 260)',
-  },
-  Rain: {
-    emoji: '🌧️',
-    gradient: 'from-blue-500/20 via-sky-400/10 to-transparent',
-    accent: 'oklch(0.68 0.18 230)',
-  },
-  Drizzle: {
-    emoji: '🌦️',
-    gradient: 'from-sky-400/20 via-blue-300/10 to-transparent',
-    accent: 'oklch(0.72 0.15 220)',
-  },
-  Thunderstorm: {
-    emoji: '⛈️',
-    gradient: 'from-violet-600/25 via-purple-500/10 to-transparent',
-    accent: 'oklch(0.65 0.22 285)',
-  },
-  Snow: {
-    emoji: '❄️',
-    gradient: 'from-sky-200/20 via-blue-100/10 to-transparent',
-    accent: 'oklch(0.82 0.08 215)',
-  },
-  Mist: {
-    emoji: '🌫️',
-    gradient: 'from-slate-300/15 via-slate-400/10 to-transparent',
-    accent: 'oklch(0.70 0.02 260)',
-  },
-  Fog: {
-    emoji: '🌫️',
-    gradient: 'from-slate-300/15 via-slate-400/10 to-transparent',
-    accent: 'oklch(0.70 0.02 260)',
-  },
-  Haze: {
-    emoji: '🌫️',
-    gradient: 'from-amber-300/15 via-yellow-200/10 to-transparent',
-    accent: 'oklch(0.82 0.10 80)',
-  },
-};
-const DEFAULT_CONDITION = {
-  emoji: '🌡️',
-  gradient: 'from-primary/20 via-primary/5 to-transparent',
-  accent: 'oklch(0.65 0.22 278)',
+const conditionIcons = {
+  Clouds: Cloud,
+  Rain: CloudRain,
+  Drizzle: CloudDrizzle,
+  Thunderstorm: CloudLightning,
+  Snow: CloudSnow,
+  Mist: CloudFog,
+  Fog: CloudFog,
+  Haze: CloudFog,
 };
 
-function conditionConfig(condition: string) {
-  return CONDITION_CONFIG[condition] ?? DEFAULT_CONDITION;
-}
+const storageKey = 'ssp_weather_city';
+const controlClass = cn(menuIconButtonClassName, 'size-8 rounded-md');
+const actionClass =
+  'text-brand-strong hover:bg-brand-dim focus-visible:ring-ring inline-flex min-h-8 items-center gap-1.5 rounded-md px-2 text-xs font-medium outline-none focus-visible:ring-2';
 
-/* ---------- tiny helpers ---------- */
-function capitalize(s: string) {
-  return s.charAt(0).toUpperCase() + s.slice(1);
-}
-
-const STORAGE_KEY = 'ssp_weather_city';
-
-export default function WeatherWidget({ size }: { size: WidgetSize }) {
-  const [state, setState] = useState<LoadState>('idle');
+export default function WeatherWidget() {
   const [data, setData] = useState<WeatherData | null>(null);
   const [error, setError] = useState('');
+  const [loading, setLoading] = useState(true);
   const [query, setQuery] = useState('');
   const [searching, setSearching] = useState(false);
-  const inputRef = useRef<HTMLInputElement>(null);
+  const requestId = useRef(0);
+  const lastParams = useRef('');
+  const searchButton = useRef<HTMLButtonElement>(null);
+  const cityInputId = useId();
 
-  const compact = size === '1x1' || size === '2x1' || size === '4x1';
-  const wide = size === '4x1' || size === '4x2';
-
-  /* --- fetch helpers --- */
-  const fetchWeather = useCallback(async (params: string) => {
-    setState('loading');
+  const fetchWeather = useCallback(async (params: string, id = ++requestId.current) => {
+    lastParams.current = params;
+    setLoading(true);
     setError('');
+
     try {
-      const res = await fetch(`/api/weather?${params}`);
-      const json = await res.json();
-      if (!res.ok || !json.success) throw new Error(json.error ?? 'Failed to load weather');
-      setData(json.data);
-      setState('ok');
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Unknown error');
-      setState('error');
+      const response = await fetch('/api/weather?' + params);
+      const result = await response.json();
+      if (!response.ok || !result.success)
+        throw new Error(result.error || 'Weather could not be loaded.');
+      if (id === requestId.current) setData(result.data);
+    } catch (failure) {
+      if (id === requestId.current) {
+        setError(failure instanceof Error ? failure.message : 'Weather could not be loaded.');
+      }
+    } finally {
+      if (id === requestId.current) setLoading(false);
     }
   }, []);
 
-  const fetchByCoords = useCallback(
-    (lat: number, lon: number) => {
-      fetchWeather(`lat=${lat}&lon=${lon}`);
+  const requestLocation = useCallback(
+    (explicit: boolean) => {
+      if (!navigator.geolocation) return;
+      const id = ++requestId.current;
+      setLoading(true);
+      setError('');
+      navigator.geolocation.getCurrentPosition(
+        ({ coords }) => {
+          if (id !== requestId.current) return;
+          localStorage.removeItem(localAccountKey(storageKey));
+          void fetchWeather('lat=' + coords.latitude + '&lon=' + coords.longitude, id);
+        },
+        () => {
+          if (id !== requestId.current) return;
+          if (explicit) setError('Location unavailable. Search for your city.');
+          setLoading(false);
+        },
+        { timeout: 8000 }
+      );
     },
     [fetchWeather]
   );
 
-  const fetchByCity = useCallback(
-    (city: string) => {
-      fetchWeather(`city=${encodeURIComponent(city)}`);
-      localStorage.setItem(STORAGE_KEY, city);
-    },
-    [fetchWeather]
-  );
-
-  /* --- auto-load on mount --- */
   useEffect(() => {
-    const saved = localStorage.getItem(STORAGE_KEY);
-    if (saved) {
-      fetchByCity(saved);
-      return;
-    }
-    if (!navigator.geolocation) {
-      setState('idle');
-      return;
-    }
-    setState('loading');
-    navigator.geolocation.getCurrentPosition(
-      (pos) => fetchByCoords(pos.coords.latitude, pos.coords.longitude),
-      (err) => {
-        if (err.code === 1) setState('denied');
-        else setState('idle');
-      },
-      { timeout: 8000 }
-    );
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    const start = window.setTimeout(() => {
+      const saved = localStorage.getItem(localAccountKey(storageKey));
+      if (saved) void fetchWeather('city=' + encodeURIComponent(saved));
+      else if (navigator.geolocation) requestLocation(false);
+      else setLoading(false);
+    }, 0);
+    return () => {
+      window.clearTimeout(start);
+      requestId.current += 1;
+    };
+  }, [fetchWeather, requestLocation]);
 
-  /* --- search submit --- */
-  function handleSearch(e?: React.FormEvent) {
-    e?.preventDefault();
-    const q = query.trim();
-    if (!q) return;
+  function handleSearch(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const city = query.trim();
+    if (!city) return;
     setSearching(false);
     setQuery('');
-    fetchByCity(q);
+    localStorage.setItem(localAccountKey(storageKey), city);
+    void fetchWeather('city=' + encodeURIComponent(city));
   }
 
-  /* --- request geolocation --- */
-  function requestLocation() {
-    if (!navigator.geolocation) return;
-    setState('loading');
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        localStorage.removeItem(STORAGE_KEY);
-        fetchByCoords(pos.coords.latitude, pos.coords.longitude);
-      },
-      (err) => {
-        if (err.code === 1) setState('denied');
-        else setState('error');
-      }
+  function clearLocation() {
+    requestId.current += 1;
+    lastParams.current = '';
+    localStorage.removeItem(localAccountKey(storageKey));
+    setData(null);
+    setError('');
+    setLoading(false);
+  }
+
+  const WeatherIcon =
+    data?.condition === 'Clear'
+      ? data.isDay
+        ? Sun
+        : Moon
+      : (conditionIcons[data?.condition as keyof typeof conditionIcons] ?? CloudSun);
+
+  if (searching) {
+    return (
+      <form onSubmit={handleSearch} className="flex flex-wrap items-center gap-1.5 py-2">
+        <label className="sr-only" htmlFor={cityInputId}>
+          City
+        </label>
+        <input
+          id={cityInputId}
+          autoFocus
+          autoComplete="off"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder="City name"
+          className="border-input bg-background focus-visible:ring-ring min-h-9 min-w-0 flex-1 rounded-md border px-2.5 text-sm outline-none focus-visible:ring-2"
+        />
+        <button type="submit" className={actionClass}>
+          Search
+        </button>
+        <button
+          type="button"
+          aria-label="Close city search"
+          onClick={() => {
+            setSearching(false);
+            requestAnimationFrame(() => searchButton.current?.focus());
+          }}
+          className={controlClass}
+        >
+          <X aria-hidden="true" className="size-4" />
+        </button>
+      </form>
     );
   }
 
-  /* --- clear saved city --- */
-  function clearCity() {
-    localStorage.removeItem(STORAGE_KEY);
-    setData(null);
-    setState('idle');
+  if (loading && !data) return <WidgetLoading rows={1} />;
+
+  if (error || !data) {
+    return (
+      <div className="flex h-full flex-col items-center justify-center gap-1 overflow-y-auto text-center">
+        <p
+          className="text-muted-foreground flex items-center gap-1.5 text-xs"
+          role={error ? 'status' : undefined}
+        >
+          {error ? (
+            <AlertCircle aria-hidden="true" className="size-4 shrink-0" />
+          ) : (
+            <MapPin aria-hidden="true" className="size-4 shrink-0" />
+          )}
+          {error || 'Choose a location for weather.'}
+        </p>
+        <div className="flex flex-wrap justify-center gap-1">
+          <button type="button" onClick={() => requestLocation(true)} className={actionClass}>
+            <Navigation aria-hidden="true" className="size-3.5" /> Use location
+          </button>
+          <button
+            ref={searchButton}
+            type="button"
+            onClick={() => setSearching(true)}
+            className={actionClass}
+          >
+            <Search aria-hidden="true" className="size-3.5" /> Search city
+          </button>
+        </div>
+      </div>
+    );
   }
 
-  /* ============ RENDER ============ */
-  const cfg = data ? conditionConfig(data.condition) : DEFAULT_CONDITION;
-
   return (
-    <div className="relative flex h-full flex-col overflow-hidden select-none">
-      {/* Background gradient hint */}
-      <AnimatePresence mode="wait">
-        {data && (
-          <motion.div
-            key={data.condition}
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.8 }}
-            className={cn(
-              'pointer-events-none absolute inset-0 rounded-lg bg-linear-to-br',
-              cfg.gradient
-            )}
+    <div className="flex h-full min-h-0 flex-col gap-2 overflow-y-auto overscroll-contain">
+      <div className="flex items-start justify-between gap-1">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <WeatherIcon
+            aria-hidden="true"
+            className="text-brand-strong size-8 shrink-0"
+            strokeWidth={1.5}
           />
-        )}
-      </AnimatePresence>
-
-      {/* Search overlay */}
-      <AnimatePresence>
-        {searching && (
-          <motion.div
-            initial={{ opacity: 0, y: -8 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -8 }}
-            transition={{ duration: 0.18 }}
-            className="absolute inset-0 z-30 flex items-start px-2 pt-2"
-            style={{ background: 'var(--card)' }}
-          >
-            <form onSubmit={handleSearch} className="flex w-full items-center gap-1.5">
-              <div className="flex flex-1 items-center gap-1.5 rounded-lg border border-white/10 bg-white/8 px-2 py-1.5">
-                <Search className="text-muted-foreground h-3 w-3 shrink-0" />
-                <input
-                  ref={inputRef}
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  placeholder="City name or ZIP…"
-                  className="text-foreground placeholder:text-muted-foreground min-w-0 flex-1 bg-transparent text-xs outline-none"
-                  autoFocus
-                />
-              </div>
-              <button
-                type="submit"
-                className="bg-primary/20 text-primary hover:bg-primary/30 rounded-lg px-2 py-1.5 text-[10px] font-medium transition-colors"
-              >
-                Go
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setSearching(false);
-                  setQuery('');
-                }}
-                className="text-muted-foreground hover:text-foreground transition-colors"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            </form>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {/* Action buttons (always visible, top-right) */}
-      <div className="absolute top-2 right-2 z-20 flex items-center gap-1">
-        {data && (
+          <div className="min-w-0">
+            <p className="text-foreground text-2xl leading-none font-semibold tabular-nums">
+              {Math.round(data.temp)}
+              {'\u00b0'}C
+            </p>
+            <p className="text-foreground mt-1 text-xs font-medium capitalize">
+              {data.description}
+            </p>
+            <p className="text-muted-foreground mt-0.5 flex items-center gap-1 text-xs">
+              <MapPin aria-hidden="true" className="size-3 shrink-0" />
+              <span className="truncate">
+                {[data.city, data.country].filter(Boolean).join(', ')}
+              </span>
+            </p>
+          </div>
+        </div>
+        <div className="flex shrink-0">
           <button
-            onClick={clearCity}
-            title="Change location"
-            className="text-muted-foreground hover:text-foreground p-0.5 opacity-50 transition-colors hover:opacity-100"
+            ref={searchButton}
+            type="button"
+            title="Search city"
+            aria-label="Search city"
+            className={controlClass}
+            onClick={() => setSearching(true)}
           >
-            <X className="h-2.5 w-2.5" />
+            <Search aria-hidden="true" className="size-4" />
           </button>
-        )}
-        <button
-          onClick={() => {
-            setSearching(true);
-          }}
-          title="Search city"
-          className="text-muted-foreground hover:text-foreground p-0.5 opacity-60 transition-colors hover:opacity-100"
-        >
-          <Search className="h-2.5 w-2.5" />
-        </button>
-        {state === 'ok' && data && (
           <button
-            onClick={() => {
-              const saved = localStorage.getItem(STORAGE_KEY);
-              if (saved) fetchByCity(saved);
-              else requestLocation();
-            }}
-            title="Refresh"
-            className="text-muted-foreground hover:text-foreground p-0.5 opacity-60 transition-colors hover:opacity-100"
+            type="button"
+            title="Refresh weather"
+            aria-label="Refresh weather"
+            disabled={loading}
+            className={controlClass}
+            onClick={() => void fetchWeather(lastParams.current)}
           >
-            <RefreshCw className="h-2.5 w-2.5" />
+            <RefreshCw
+              aria-hidden="true"
+              className={cn('size-4', loading && 'motion-safe:animate-spin')}
+            />
           </button>
-        )}
+          <button
+            type="button"
+            title="Clear location"
+            aria-label="Clear weather location"
+            className={controlClass}
+            onClick={clearLocation}
+          >
+            <X aria-hidden="true" className="size-4" />
+          </button>
+        </div>
       </div>
-
-      {/* ---- CONTENT ---- */}
-      <div className="relative z-10 flex min-h-0 flex-1 flex-col justify-between px-1 pt-1 pb-1">
-        <AnimatePresence mode="wait">
-          {state === 'loading' && (
-            <motion.div
-              key="loading"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              className="flex flex-1 items-center justify-center"
-            >
-              <RefreshCw className="text-muted-foreground h-4 w-4 animate-spin" />
-            </motion.div>
-          )}
-
-          {(state === 'idle' || state === 'denied') && (
-            <motion.div
-              key="idle"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              className="flex flex-1 flex-col items-center justify-center gap-2 text-center"
-            >
-              <span className="text-2xl">🌡️</span>
-              <p className="text-muted-foreground max-w-40 text-xs leading-relaxed">
-                {state === 'denied' ? 'Location access denied.' : 'No location yet.'}
-              </p>
-              <div className="mt-1 flex gap-2">
-                <button
-                  onClick={requestLocation}
-                  className="text-muted-foreground hover:text-foreground flex items-center gap-1 rounded-md bg-white/8 px-2 py-1 text-[10px] transition-colors hover:bg-white/12"
-                >
-                  <Navigation className="h-2.5 w-2.5" /> Use location
-                </button>
-                <button
-                  onClick={() => setSearching(true)}
-                  className="bg-primary/15 hover:bg-primary/25 text-primary flex items-center gap-1 rounded-md px-2 py-1 text-[10px] transition-colors"
-                >
-                  <Search className="h-2.5 w-2.5" /> Search
-                </button>
-              </div>
-            </motion.div>
-          )}
-
-          {state === 'error' && (
-            <motion.div
-              key="error"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              className="flex flex-1 flex-col items-center justify-center gap-2 text-center"
-            >
-              <AlertCircle className="text-destructive/70 h-5 w-5" />
-              <p className="text-muted-foreground max-w-40 text-[11px]">
-                {error || 'Could not load weather.'}
-              </p>
-              <button
-                onClick={() => setSearching(true)}
-                className="bg-primary/15 hover:bg-primary/25 text-primary mt-1 rounded-md px-2 py-1 text-[10px] transition-colors"
-              >
-                Try another city
-              </button>
-            </motion.div>
-          )}
-
-          {state === 'ok' && data && (
-            <motion.div
-              key="ok"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              className="flex min-h-0 flex-1 flex-col justify-between"
-            >
-              {wide ? (
-                /* ---- WIDE layout (4x1 / 4x2) ---- */
-                <div className="flex h-full items-center gap-4">
-                  {/* Emoji icon */}
-                  <div
-                    className="shrink-0 text-5xl leading-none select-none"
-                    role="img"
-                    aria-label={data.description}
-                  >
-                    {cfg.emoji}
-                  </div>
-
-                  {/* Temp + condition */}
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-end gap-1.5">
-                      <span
-                        className="text-4xl leading-none font-bold tracking-tight"
-                        style={{ color: cfg.accent }}
-                      >
-                        {data.temp}°
-                      </span>
-                      <span className="text-muted-foreground mb-0.5 text-sm">C</span>
-                    </div>
-                    <p className="text-foreground/80 mt-0.5 text-xs font-medium">
-                      {capitalize(data.description)}
-                    </p>
-                    <p className="text-muted-foreground mt-0.5 flex items-center gap-1 text-[10px]">
-                      <MapPin className="h-2.5 w-2.5" />
-                      {data.city}, {data.country}
-                    </p>
-                  </div>
-
-                  {/* Extras */}
-                  <div className="grid shrink-0 grid-cols-3 gap-x-4 gap-y-0.5">
-                    <StatPill
-                      icon={<Thermometer className="h-2.5 w-2.5" />}
-                      label="Feels like"
-                      value={`${data.feelsLike}°C`}
-                    />
-                    <StatPill
-                      icon={<Droplets className="h-2.5 w-2.5" />}
-                      label="Humidity"
-                      value={`${data.humidity}%`}
-                    />
-                    <StatPill
-                      icon={<Wind className="h-2.5 w-2.5" />}
-                      label="Wind"
-                      value={`${data.windSpeed} km/h`}
-                    />
-                  </div>
-                </div>
-              ) : compact ? (
-                /* ---- COMPACT layout (2x1 / 1x1) ---- */
-                <div className="flex h-full items-center gap-2">
-                  <span
-                    className="shrink-0 text-4xl leading-none select-none"
-                    role="img"
-                    aria-label={data.description}
-                  >
-                    {cfg.emoji}
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-end gap-1">
-                      <span
-                        className="text-2xl leading-none font-bold tracking-tight"
-                        style={{ color: cfg.accent }}
-                      >
-                        {data.temp}°
-                      </span>
-                      <span className="text-muted-foreground mb-0.5 text-[10px]">C</span>
-                    </div>
-                    <p className="text-muted-foreground truncate text-[10px]">
-                      {capitalize(data.description)}
-                    </p>
-                  </div>
-                  {size !== '1x1' && (
-                    <div className="shrink-0 text-right">
-                      <p className="text-muted-foreground flex items-center justify-end gap-0.5 text-[10px]">
-                        <MapPin className="h-2 w-2" />
-                        {data.city}
-                      </p>
-                      <p className="text-muted-foreground mt-0.5 text-[10px]">
-                        <Droplets className="mr-0.5 inline h-2 w-2" />
-                        {data.humidity}%<span className="mx-1 opacity-40">·</span>
-                        <Wind className="mr-0.5 inline h-2 w-2" />
-                        {data.windSpeed} km/h
-                      </p>
-                    </div>
-                  )}
-                </div>
-              ) : (
-                /* ---- SQUARE layout (2x2) ---- */
-                <div className="flex h-full flex-col gap-3">
-                  {/* Top: emoji + temp */}
-                  <div className="mt-3 ml-3 flex items-center gap-3">
-                    <span
-                      className="shrink-0 text-5xl leading-none select-none"
-                      role="img"
-                      aria-label={data.description}
-                    >
-                      {cfg.emoji}
-                    </span>
-                    <div>
-                      <div className="flex items-end gap-1">
-                        <span
-                          className="text-4xl leading-none font-bold tracking-tight"
-                          style={{ color: cfg.accent }}
-                        >
-                          {data.temp}°
-                        </span>
-                        <span className="text-muted-foreground mb-0.5 text-sm">C</span>
-                      </div>
-                      <p className="text-foreground/80 mt-0.5 text-xs">
-                        {capitalize(data.description)}
-                      </p>
-                    </div>
-                  </div>
-
-                  {/* Location */}
-                  <p className="text-muted-foreground ml-5 flex items-center gap-1 text-[11px]">
-                    <MapPin className="h-2.5 w-2.5 shrink-0" />
-                    {data.city}, {data.country}
-                  </p>
-
-                  {/* Stats grid */}
-                  <div className="mt-auto grid grid-cols-3 gap-2">
-                    <StatCard
-                      icon={<Thermometer className="h-3 w-3" />}
-                      label="Feels like"
-                      value={`${data.feelsLike}°`}
-                      accent={cfg.accent}
-                    />
-                    <StatCard
-                      icon={<Droplets className="h-3 w-3" />}
-                      label="Humidity"
-                      value={`${data.humidity}%`}
-                      accent={cfg.accent}
-                    />
-                    <StatCard
-                      icon={<Wind className="h-3 w-3" />}
-                      label="Wind"
-                      value={`${data.windSpeed}`}
-                      unit="km/h"
-                      accent={cfg.accent}
-                    />
-                  </div>
-                </div>
-              )}
-            </motion.div>
-          )}
-        </AnimatePresence>
-      </div>
-    </div>
-  );
-}
-
-/* ---------- sub-components ---------- */
-
-function StatPill({ icon, label, value }: { icon: React.ReactNode; label: string; value: string }) {
-  return (
-    <div className="flex flex-col">
-      <span className="text-muted-foreground flex items-center gap-0.5 text-[9px]">
-        {icon} {label}
-      </span>
-      <span className="text-foreground/90 text-xs font-medium">{value}</span>
-    </div>
-  );
-}
-
-function StatCard({
-  icon,
-  label,
-  value,
-  unit,
-  accent,
-}: {
-  icon: React.ReactNode;
-  label: string;
-  value: string;
-  unit?: string;
-  accent: string;
-}) {
-  return (
-    <div
-      className="flex flex-col gap-0.5 rounded-lg px-2 py-1.5"
-      style={{ background: 'oklch(1 0 0 / 4%)', border: '1px solid oklch(1 0 0 / 7%)' }}
-    >
-      <span className="text-muted-foreground" style={{ color: accent, opacity: 0.8 }}>
-        {icon}
-      </span>
-      <span className="text-foreground/90 text-xs font-semibold">
-        {value}
-        {unit && <span className="text-muted-foreground ml-0.5 text-[9px]">{unit}</span>}
-      </span>
-      <span className="text-muted-foreground text-[9px] leading-none">{label}</span>
+      <dl className="border-border/60 text-muted-foreground flex flex-wrap gap-x-3 gap-y-1 border-t pt-2 text-xs">
+        <div className="flex items-center gap-1">
+          <dt className="sr-only">Feels like</dt>
+          <Thermometer aria-hidden="true" className="size-3.5" />
+          <dd>
+            {Math.round(data.feelsLike)}
+            {'\u00b0'}C
+          </dd>
+        </div>
+        <div className="flex items-center gap-1">
+          <dt className="sr-only">Humidity</dt>
+          <Droplets aria-hidden="true" className="size-3.5" />
+          <dd>{data.humidity}%</dd>
+        </div>
+        <div className="flex items-center gap-1">
+          <dt className="sr-only">Wind speed</dt>
+          <Wind aria-hidden="true" className="size-3.5" />
+          <dd>{data.windSpeed} km/h</dd>
+        </div>
+      </dl>
     </div>
   );
 }

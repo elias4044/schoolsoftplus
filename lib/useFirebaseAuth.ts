@@ -1,5 +1,7 @@
 'use client';
 
+import { accountFetch } from '@/lib/browser-accounts';
+
 import { useEffect, useRef, useState } from 'react';
 import { onAuthStateChanged, signInWithCustomToken, User } from 'firebase/auth';
 
@@ -19,7 +21,7 @@ async function signInShared() {
 
   refreshPromise = (async () => {
     try {
-      const res = await fetch('/api/firebase-token');
+      const res = await accountFetch('/api/firebase-token');
       const data = await res.json();
       if (data.success && data.token) {
         await signInWithCustomToken(clientAuth, data.token);

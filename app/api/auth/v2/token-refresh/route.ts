@@ -6,6 +6,7 @@ import {
   refreshAuthV2Session,
   syncPasskeyRefreshToken,
 } from '@/app/api/auth/v2/lib';
+import { getSessionCookie } from '@/app/api/lib/accountCookies';
 import { withValidation } from '@/app/api/lib/routeValidation';
 
 /**
@@ -20,10 +21,10 @@ import { withValidation } from '@/app/api/lib/routeValidation';
  * (the `ssp_ss_token_expires` cookie holds the Unix timestamp).
  */
 export const POST = withValidation(async function POST(req: NextRequest) {
-  const refreshToken = req.cookies.get('ssp_ss_refresh_token')?.value;
-  const school = req.cookies.get('ssp_school')?.value ?? 'engelska';
-  const orgid = req.cookies.get('ssp_ss_orgid')?.value ?? '18';
-  const username = req.cookies.get('ssp_username')?.value ?? '';
+  const refreshToken = getSessionCookie(req, 'ssp_ss_refresh_token');
+  const school = getSessionCookie(req, 'ssp_school') ?? 'engelska';
+  const orgid = getSessionCookie(req, 'ssp_ss_orgid') ?? '18';
+  const username = getSessionCookie(req, 'ssp_username') ?? '';
 
   if (!refreshToken) {
     return NextResponse.json(

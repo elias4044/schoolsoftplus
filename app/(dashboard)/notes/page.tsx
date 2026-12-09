@@ -1,6 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   Archive,
@@ -41,6 +42,21 @@ function stripMd(md: string) {
 }
 
 export default function NotesPage() {
+  return (
+    <Suspense
+      fallback={
+        <p role="status" className="text-muted-foreground p-4 text-sm">
+          Loading notes...
+        </p>
+      }
+    >
+      <NotesPageContent />
+    </Suspense>
+  );
+}
+
+function NotesPageContent() {
+  const linkedNoteId = useSearchParams().get('id');
   const [notes, setNotes] = useState<Note[]>([]);
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
@@ -62,15 +78,26 @@ export default function NotesPage() {
   }
 
   useEffect(() => {
+    let cancelled = false;
     apiFetch<{ notes: Note[] }>('/api/notes')
-      .then((d) => {
-        const ns = Array.isArray(d.notes) ? d.notes : [];
-        setNotes(ns);
-        if (ns.length > 0) setSelected(ns[0].id);
+      .then((response) => {
+        if (cancelled) return;
+        const loadedNotes = Array.isArray(response.notes) ? response.notes : [];
+        const linkedNote = loadedNotes.find((note) => note.id === linkedNoteId);
+
+        setNotes(loadedNotes);
+        setSelected(linkedNote?.id ?? loadedNotes[0]?.id ?? null);
+        setMobileView(linkedNote ? 'editor' : 'list');
       })
-      .catch(() => {})
-      .finally(() => setLoading(false));
-  }, []);
+      .catch((error) => console.error('Could not load notes', error))
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [linkedNoteId]);
 
   const filtered = notes.filter(
     (n) =>

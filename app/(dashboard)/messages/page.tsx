@@ -1,5 +1,7 @@
 'use client';
 
+import { accountFetch, localAccountKey } from '@/lib/browser-accounts';
+
 import { FormEvent, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, MotionConfig, useReducedMotion } from 'framer-motion';
 import {
@@ -1022,7 +1024,7 @@ function GifPicker({
     setLoading(true);
     setError('');
     try {
-      const res = await fetch(`/api/gif?q=${encodeURIComponent(q)}&limit=20`);
+      const res = await accountFetch(`/api/gif?q=${encodeURIComponent(q)}&limit=20`);
       const data = await res.json();
       if (data.success) setGifs(data.gifs);
       else setError(data.error ?? 'GIF search failed.');
@@ -1280,7 +1282,7 @@ export default function MessagesPage() {
   const [profileExists, setProfileExists] = useState<boolean | null>(null);
 
   useEffect(() => {
-    fetch('/api/profile')
+    accountFetch('/api/profile')
       .then((r) => r.json())
       .then((d) => setProfileExists(d.success && d.profile !== null))
       .catch(() => setProfileExists(false));
@@ -1435,7 +1437,7 @@ export default function MessagesPage() {
     if (!u || pfpFetchingRef.current.has(u)) return;
     pfpFetchingRef.current.add(u);
     try {
-      const res = await fetch(`/api/profile/${encodeURIComponent(u)}`);
+      const res = await accountFetch(`/api/profile/${encodeURIComponent(u)}`);
       if (res.ok) {
         const data = await res.json();
         if (data.success && data.profile?.pfpUrl) {
@@ -1489,7 +1491,7 @@ export default function MessagesPage() {
   useEffect(() => {
     draftConversationRef.current = activeConvo?.id ?? null;
     if (!activeConvo) return;
-    const saved = sessionStorage.getItem(getDraftKey(username, activeConvo.id));
+    const saved = sessionStorage.getItem(localAccountKey(getDraftKey(username, activeConvo.id)));
     setDraft(saved ?? '');
     setImagePreview(null);
     setSendError('');
@@ -1500,7 +1502,7 @@ export default function MessagesPage() {
     setDraft(value);
     const conversationId = draftConversationRef.current;
     if (!conversationId) return;
-    const key = getDraftKey(username, conversationId);
+    const key = localAccountKey(getDraftKey(username, conversationId));
     if (value) sessionStorage.setItem(key, value);
     else sessionStorage.removeItem(key);
   };
@@ -1577,7 +1579,7 @@ export default function MessagesPage() {
     if (!username) return;
     setLoadingGroupInvites(true);
     try {
-      const res = await fetch('/api/group-invites');
+      const res = await accountFetch('/api/group-invites');
       const data = await res.json();
       if (data.success) setGroupInvites(data.invites);
     } finally {
@@ -1600,7 +1602,7 @@ export default function MessagesPage() {
     friendSearchRef.current = setTimeout(async () => {
       setFriendSearching(true);
       try {
-        const res = await fetch(`/api/users/search?q=${encodeURIComponent(friendSearchQuery)}`);
+        const res = await accountFetch(`/api/users/search?q=${encodeURIComponent(friendSearchQuery)}`);
         const data = await res.json();
         if (data.success) setFriendSearchResults(data.users);
       } finally {
@@ -1612,7 +1614,7 @@ export default function MessagesPage() {
   const sendFriendReq = async (targetUsername: string) => {
     setFriendRequestSending(targetUsername);
     try {
-      await fetch('/api/friends', {
+      await accountFetch('/api/friends', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ targetUsername }),
@@ -1623,7 +1625,7 @@ export default function MessagesPage() {
   };
 
   const respondFriendReq = async (fromUsername: string, accept: boolean) => {
-    await fetch('/api/friends', {
+    await accountFetch('/api/friends', {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ fromUsername, accept }),
@@ -1631,7 +1633,7 @@ export default function MessagesPage() {
   };
 
   const acceptGroupInvite = async (inviteId: string, accept: boolean) => {
-    const res = await fetch('/api/group-invites', {
+    const res = await accountFetch('/api/group-invites', {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ inviteId, accept }),
@@ -1660,7 +1662,7 @@ export default function MessagesPage() {
     searchRef.current = setTimeout(async () => {
       setSearching(true);
       try {
-        const res = await fetch(`/api/users/search?q=${encodeURIComponent(searchQuery)}`);
+        const res = await accountFetch(`/api/users/search?q=${encodeURIComponent(searchQuery)}`);
         const data = await res.json();
         if (data.success) setSearchResults(data.users);
       } finally {
@@ -1672,7 +1674,7 @@ export default function MessagesPage() {
   const openDM = async (target: UserSearchResult) => {
     setDmCreating(true);
     try {
-      const res = await fetch('/api/conversations', {
+      const res = await accountFetch('/api/conversations', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ targetUsername: target.username }),
@@ -1706,7 +1708,7 @@ export default function MessagesPage() {
     groupAddSearchRef.current = setTimeout(async () => {
       setGroupAddSearching(true);
       try {
-        const res = await fetch(`/api/users/search?q=${encodeURIComponent(groupAddSearch)}`);
+        const res = await accountFetch(`/api/users/search?q=${encodeURIComponent(groupAddSearch)}`);
         const data = await res.json();
         if (data.success) setGroupAddResults(data.users);
       } finally {
@@ -1721,7 +1723,7 @@ export default function MessagesPage() {
     if (groupEncrypted && groupEncPassword !== groupEncPasswordConfirm) return;
     setGroupCreating(true);
     try {
-      const res = await fetch('/api/conversations', {
+      const res = await accountFetch('/api/conversations', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -1741,7 +1743,7 @@ export default function MessagesPage() {
           encKeysRef.current.set(convo.id, key);
           setEncUnlockedIds((prev) => new Set([...prev, convo.id]));
           // Save password to sessionStorage so it survives page navigations in this session
-          sessionStorage.setItem(`e2ee_${convo.id}`, groupEncPassword);
+          sessionStorage.setItem(localAccountKey(`e2ee_${convo.id}`), groupEncPassword);
         }
         setActiveConvo(convo);
         setMobileShowChat(true);
@@ -1763,7 +1765,7 @@ export default function MessagesPage() {
     if (!activeConvo?.encrypted) return;
     const id = activeConvo.id;
     if (encKeysRef.current.has(id)) return; // already unlocked
-    const saved = sessionStorage.getItem(`e2ee_${id}`);
+    const saved = sessionStorage.getItem(localAccountKey(`e2ee_${id}`));
     if (saved) {
       deriveKey(saved, id)
         .then((key) => {
@@ -1800,7 +1802,7 @@ export default function MessagesPage() {
         }
       }
       encKeysRef.current.set(encPromptConvoId, key);
-      sessionStorage.setItem(`e2ee_${encPromptConvoId}`, encPromptPassword);
+      sessionStorage.setItem(localAccountKey(`e2ee_${encPromptConvoId}`), encPromptPassword);
       setEncUnlockedIds((prev) => new Set([...prev, encPromptConvoId]));
       setEncPromptConvoId(null);
       setEncPromptPassword('');
@@ -1837,7 +1839,7 @@ export default function MessagesPage() {
 
   const groupInfoAction = async (action: string, payload?: Record<string, string>) => {
     if (!activeConvo) return;
-    const res = await fetch(`/api/conversations/${activeConvo.id}`, {
+    const res = await accountFetch(`/api/conversations/${activeConvo.id}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ action, ...payload }),
@@ -1863,7 +1865,7 @@ export default function MessagesPage() {
   const addMemberToGroup = async (user: UserSearchResult) => {
     if (!activeConvo) return;
     // Send a group invite instead of directly adding
-    const res = await fetch('/api/group-invites', {
+    const res = await accountFetch('/api/group-invites', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ conversationId: activeConvo.id, targetUsername: user.username }),
@@ -1980,7 +1982,7 @@ export default function MessagesPage() {
       if (key) {
         content = await encryptMessage(key, content);
       }
-      const res = await fetch(`/api/conversations/${activeConvo.id}`, {
+      const res = await accountFetch(`/api/conversations/${activeConvo.id}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ content, replyTo: reply }),
@@ -2005,7 +2007,7 @@ export default function MessagesPage() {
         setImagePreview((current) => current ?? originalImage);
       }
       if (activeConvoIdRef.current !== optMsg.conversationId) {
-        sessionStorage.setItem(getDraftKey(username, optMsg.conversationId), originalDraft);
+        sessionStorage.setItem(localAccountKey(getDraftKey(username, optMsg.conversationId)), originalDraft);
       } else {
         setSendError(
           error instanceof Error && error.name === 'TimeoutError'
@@ -2032,7 +2034,7 @@ export default function MessagesPage() {
     if (!activeConvo) return false;
     setActionError('');
     try {
-      const response = await fetch(`/api/conversations/${activeConvo.id}/${messageId}`, {
+      const response = await accountFetch(`/api/conversations/${activeConvo.id}/${messageId}`, {
         method,
         headers: { 'Content-Type': 'application/json' },
         body: payload ? JSON.stringify(payload) : undefined,
@@ -2101,7 +2103,7 @@ export default function MessagesPage() {
 
   const loadPinned = async () => {
     if (!activeConvo) return;
-    const res = await fetch(`/api/conversations/${activeConvo.id}?pinned=true`);
+    const res = await accountFetch(`/api/conversations/${activeConvo.id}?pinned=true`);
     const data = await res.json();
     if (data.success) setPinnedMessages(data.messages);
   };
@@ -3467,7 +3469,7 @@ export default function MessagesPage() {
                           <button
                             type="button"
                             onClick={() => {
-                              sessionStorage.removeItem(`e2ee_${activeConvo.id}`);
+                              sessionStorage.removeItem(localAccountKey(`e2ee_${activeConvo.id}`));
                               encKeysRef.current.delete(activeConvo.id);
                               setEncUnlockedIds((prev) => {
                                 const next = new Set(prev);
@@ -5084,7 +5086,7 @@ function FlashDeckCardBubble({
     setImporting(true);
     setImportErr('');
     try {
-      const res = await fetch('/api/flashcards/import', {
+      const res = await accountFetch('/api/flashcards/import', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ deckId: card.deckId, messageId }),

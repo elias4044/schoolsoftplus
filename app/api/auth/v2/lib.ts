@@ -21,6 +21,7 @@ export interface AuthV2SessionData {
   school: string;
   orgid: string;
   username: string;
+  name?: string;
   userId: string;
   ssToken: string;
   refreshToken: string;
@@ -150,6 +151,7 @@ export async function refreshAuthV2Session({
     school: normalizedSchool,
     orgid,
     username: canonicalUsername,
+    name: [sessionInfo.firstName, sessionInfo.lastName].filter(Boolean).join(' '),
     userId,
     ssToken,
     refreshToken: nextRefreshToken,

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { saveSignedInAccount } from '@/app/api/lib/accountCookies';
 import {
   verifyAuthenticationResponse,
   type AuthenticationResponseJSON,
@@ -298,5 +299,8 @@ export const POST = withValidation(async function POST(req: NextRequest) {
   // Clear challenge cookie
   res.cookies.set('ssp_pk_auth_challenge_id', '', { maxAge: 0, path: '/' });
 
-  return res;
+  return saveSignedInAccount(req, res, {
+    school, userId, username: canonicalUsername,
+    name: [sessionInfo.firstName, sessionInfo.lastName].filter(Boolean).join(' '),
+  });
 });

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 
+import { saveSignedInAccount } from '@/app/api/lib/accountCookies';
 import { assertSchool, normalizeUserId } from '@/app/api/lib/identity';
 import { recordLogin } from '@/app/api/lib/loginStats';
 import { creditReferral, getUserIdByCode } from '@/app/api/lib/referralDb';
@@ -107,5 +108,10 @@ export const POST = withValidation(async function POST(req: NextRequest) {
     'ssp_ref',
   ])
     response.cookies.set(name, '', { ...options, maxAge: 0 });
-  return response;
+  return saveSignedInAccount(req, response, {
+    school,
+    userId,
+    username: data.user.userName.toLowerCase().trim(),
+    name: [data.user.firstName, data.user.lastName].filter(Boolean).join(' '),
+  });
 });

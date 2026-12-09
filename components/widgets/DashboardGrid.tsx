@@ -4,11 +4,17 @@ import {
   closestCenter,
   DndContext,
   DragEndEvent,
+  KeyboardSensor,
   PointerSensor,
   useSensor,
   useSensors,
 } from '@dnd-kit/core';
-import { arrayMove, rectSortingStrategy, SortableContext } from '@dnd-kit/sortable';
+import {
+  arrayMove,
+  rectSortingStrategy,
+  SortableContext,
+  sortableKeyboardCoordinates,
+} from '@dnd-kit/sortable';
 
 import type { WidgetId, WidgetInstance, WidgetSize } from '@/lib/widgets/types';
 
@@ -43,7 +49,10 @@ interface Props {
 }
 
 export function DashboardGrid({ widgets, editing, onReorder, onResize, onRemove }: Props) {
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
+  );
 
   function handleDragEnd(event: DragEndEvent) {
     const { active, over } = event;
@@ -58,8 +67,7 @@ export function DashboardGrid({ widgets, editing, onReorder, onResize, onRemove 
   return (
     <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
       <SortableContext items={widgets.map((w) => w.instanceId)} strategy={rectSortingStrategy}>
-        {/* 4-column grid; row height is set by content but with a min */}
-        <div className="grid auto-rows-[minmax(160px,auto)] grid-cols-4 gap-4">
+        <div className="grid auto-rows-[176px] grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-4">
           {widgets.map((instance) => {
             const Component = WIDGET_COMPONENTS[instance.widgetId];
             if (!Component) return null;

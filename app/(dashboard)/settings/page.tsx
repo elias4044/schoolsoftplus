@@ -1,5 +1,7 @@
 'use client';
 
+import { accountFetch } from '@/lib/browser-accounts';
+
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import { Bell, Check, KeyRound, Layout, LogOut, Palette, Play, User } from 'lucide-react';
@@ -84,7 +86,7 @@ export default function SettingsPage() {
   const customUrlDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
-    fetch('/api/profile')
+    accountFetch('/api/profile')
       .then((r) => r.json())
       .then((data) => {
         if (data.success && data.profile?.ringtone) {
@@ -102,7 +104,7 @@ export default function SettingsPage() {
     savingRef.current = true;
     setRingtoneSaving(true);
     try {
-      await fetch('/api/profile', {
+      await accountFetch('/api/profile', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ringtone: id }),
@@ -119,7 +121,7 @@ export default function SettingsPage() {
     setRingtoneCustomUrl(url);
     if (customUrlDebounceRef.current) clearTimeout(customUrlDebounceRef.current);
     customUrlDebounceRef.current = setTimeout(() => {
-      fetch('/api/profile', {
+      accountFetch('/api/profile', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ringtoneCustomUrl: url }),

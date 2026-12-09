@@ -18,7 +18,12 @@ function load(path, fetch, dependencies = {}) {
       AbortSignal,
       Date,
       document: { cookie: 'ssp_auth_type=authv2' },
-      require: (name) => dependencies[name] || {},
+      require: (name) => {
+        if (name in dependencies) return dependencies[name];
+        if (name === './browser-accounts') return load('lib/browser-accounts.ts', fetch);
+        if (name === './account-contract') return load('lib/account-contract.ts', fetch);
+        return {};
+      },
     }
   );
   return loaded.exports;

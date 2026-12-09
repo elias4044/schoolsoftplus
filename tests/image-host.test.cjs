@@ -13,7 +13,10 @@ function load(file, globals = {}, imports = {}) {
   vm.runInNewContext(source, {
     module: loaded,
     exports: loaded.exports,
-    require: (name) => imports[name] ?? require(name),
+    require: (name) => {
+      if (name === '@/lib/browser-accounts') return { accountFetch: globals.fetch };
+      return imports[name] ?? require(name);
+    },
     FormData,
     File,
     Response,

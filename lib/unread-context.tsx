@@ -1,5 +1,7 @@
 'use client';
 
+import { accountFetch } from '@/lib/browser-accounts';
+
 import React, { createContext, useCallback, useContext, useRef, useState } from 'react';
 
 import { useSession } from './useSession';
@@ -49,7 +51,7 @@ export function UnreadProvider({ children }: UnreadProviderProps) {
 
       setOptimisticReadAt((prev) => ({ ...prev, [conversationId]: now }));
 
-      fetch(`/api/conversations/${conversationId}`, {
+      accountFetch(`/api/conversations/${conversationId}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'mark_read' }),

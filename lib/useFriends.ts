@@ -1,5 +1,7 @@
 'use client';
 
+import { accountFetch } from '@/lib/browser-accounts';
+
 import { useEffect, useRef, useState } from 'react';
 import { collection, onSnapshot, query, Unsubscribe, where } from 'firebase/firestore';
 
@@ -84,7 +86,7 @@ export function useFriends(username: string) {
       toFetch.forEach((u) => {
         setProfileMap((prev) => {
           if (prev[u]) return prev;
-          fetch(`/api/profile/${encodeURIComponent(u)}`)
+          accountFetch(`/api/profile/${encodeURIComponent(u)}`)
             .then((r) => r.json())
             .then((d) => {
               if (d.success && d.profile) {

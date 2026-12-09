@@ -1,5 +1,7 @@
 'use client';
 
+import { accountFetch } from '@/lib/browser-accounts';
+
 import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
@@ -92,7 +94,7 @@ export function UserProfileModal({
   useEffect(() => {
     setLoading(true);
     setNotFound(false);
-    fetch(`/api/profile/${encodeURIComponent(username)}`)
+    accountFetch(`/api/profile/${encodeURIComponent(username)}`)
       .then((r) => r.json())
       .then((d) => {
         if (d.success) setProfile(d.profile);

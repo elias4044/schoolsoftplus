@@ -17,6 +17,7 @@ export interface WidgetMeta {
   label: string;
   description: string;
   icon: LucideIcon;
+  href?: string;
   defaultSize: WidgetSize;
   allowedSizes: WidgetSize[];
 }
@@ -27,6 +28,7 @@ export const WIDGET_REGISTRY: Record<WidgetId, WidgetMeta> = {
     label: 'Assignments',
     description: 'Assignments and tasks due this week from SchoolSoft.',
     icon: ClipboardList,
+    href: '/subjects',
     defaultSize: '2x2',
     allowedSizes: ['2x1', '2x2', '4x1', '4x2'],
   },
@@ -35,6 +37,7 @@ export const WIDGET_REGISTRY: Record<WidgetId, WidgetMeta> = {
     label: "Today's Schedule",
     description: "Today's lessons at a glance.",
     icon: CalendarDays,
+    href: '/schedule',
     defaultSize: '2x2',
     allowedSizes: ['1x2', '2x2', '2x1', '4x2'],
   },
@@ -43,6 +46,7 @@ export const WIDGET_REGISTRY: Record<WidgetId, WidgetMeta> = {
     label: 'Notes',
     description: 'Personal notes stored in the cloud.',
     icon: StickyNote,
+    href: '/notes',
     defaultSize: '2x2',
     allowedSizes: ['1x2', '2x2', '2x1'],
   },
@@ -51,6 +55,7 @@ export const WIDGET_REGISTRY: Record<WidgetId, WidgetMeta> = {
     label: 'Lunch Menu',
     description: "This week's school lunch menu.",
     icon: UtensilsCrossed,
+    href: '/lunch',
     defaultSize: '2x2',
     allowedSizes: ['1x2', '2x2', '4x2'],
   },
@@ -59,6 +64,7 @@ export const WIDGET_REGISTRY: Record<WidgetId, WidgetMeta> = {
     label: 'News',
     description: 'Latest news from school.',
     icon: Newspaper,
+    href: '/news',
     defaultSize: '2x2',
     allowedSizes: ['2x2', '4x2'],
   },
@@ -75,6 +81,7 @@ export const WIDGET_REGISTRY: Record<WidgetId, WidgetMeta> = {
     label: 'Countdown',
     description: 'Live countdowns to your events, exams and important dates.',
     icon: Timer,
+    href: '/countdown',
     defaultSize: '2x1',
     allowedSizes: ['1x1', '2x1', '4x1', '2x2', '4x2'],
   },
@@ -83,6 +90,7 @@ export const WIDGET_REGISTRY: Record<WidgetId, WidgetMeta> = {
     label: 'Messages',
     description: 'Latest conversations and unread messages.',
     icon: MessageSquare,
+    href: '/messages',
     defaultSize: '2x2',
     allowedSizes: ['2x1', '2x2', '4x2'],
   },
@@ -102,11 +110,11 @@ export const SIZE_LABELS: Record<WidgetSize, string> = {
 export function sizeToClasses(size: WidgetSize): string {
   const map: Record<WidgetSize, string> = {
     '1x1': 'col-span-1 row-span-1',
-    '2x1': 'col-span-2 row-span-1',
-    '4x1': 'col-span-4 row-span-1',
+    '2x1': 'row-span-1 xl:col-span-2',
+    '4x1': 'row-span-1 lg:col-span-2 xl:col-span-4',
     '1x2': 'col-span-1 row-span-2',
-    '2x2': 'col-span-2 row-span-2',
-    '4x2': 'col-span-4 row-span-2',
+    '2x2': 'row-span-2 xl:col-span-2',
+    '4x2': 'row-span-2 lg:col-span-2 xl:col-span-4',
   };
-  return map[size] ?? 'col-span-2 row-span-2';
+  return map[size] ?? 'row-span-2 xl:col-span-2';
 }

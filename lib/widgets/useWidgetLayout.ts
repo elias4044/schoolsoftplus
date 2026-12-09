@@ -1,5 +1,7 @@
 'use client';
 
+import { localAccountKey } from '@/lib/browser-accounts';
+
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { apiFetch } from '@/lib/api-client';
@@ -33,8 +35,8 @@ export const DEFAULT_LAYOUT: DashboardLayout = {
 function readLocal(): { layout: DashboardLayout; ts: number } | null {
   if (typeof window === 'undefined') return null;
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    const ts = Number(localStorage.getItem(TIMESTAMP_KEY) ?? '0');
+    const raw = localStorage.getItem(localAccountKey(STORAGE_KEY));
+    const ts = Number(localStorage.getItem(localAccountKey(TIMESTAMP_KEY)) ?? '0');
     if (!raw) return null;
     const parsed = JSON.parse(raw) as DashboardLayout;
     if (parsed.version !== CURRENT_VERSION) return null;
@@ -50,8 +52,8 @@ function readLocal(): { layout: DashboardLayout; ts: number } | null {
 
 function writeLocal(layout: DashboardLayout) {
   if (typeof window === 'undefined') return;
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(layout));
-  localStorage.setItem(TIMESTAMP_KEY, String(Date.now()));
+  localStorage.setItem(localAccountKey(STORAGE_KEY), JSON.stringify(layout));
+  localStorage.setItem(localAccountKey(TIMESTAMP_KEY), String(Date.now()));
 }
 
 function mkId() {
@@ -132,11 +134,14 @@ export function useWidgetLayout() {
           body: JSON.stringify({ layout }) as unknown as BodyInit,
         });
         // Refresh the timestamp so we don't re-fetch too soon
-        localStorage.setItem(TIMESTAMP_KEY, String(Date.now()));
+        localStorage.setItem(localAccountKey(TIMESTAMP_KEY), String(Date.now()));
       } catch {
         // Silent — local copy is still intact
       }
     }, SAVE_DEBOUNCE_MS);
+    return () => {
+      if (saveTimer.current) clearTimeout(saveTimer.current);
+    };
   }, [layout, hydrated]);
 
   /* ---- Mutations ---- */

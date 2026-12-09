@@ -1,133 +1,118 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { motion } from 'framer-motion';
-import { Clock, MapPin } from 'lucide-react';
+import { BookOpen, CalendarDays, Clock, MapPin } from 'lucide-react';
 
 import { apiFetch } from '@/lib/api-client';
 import { cn } from '@/lib/utils';
 import type { WidgetSize } from '@/lib/widgets/types';
-import { Badge } from '@/components/ui/badge';
 
-interface Lesson {
-  name: string;
-  teacher?: string;
+import {
+  widgetDetailClassName,
+  WidgetEmpty,
+  WidgetItemIcon,
+  widgetListClassName,
+  WidgetLoading,
+  widgetRowClassName,
+  widgetTitleClassName,
+} from './WidgetContent';
+
+interface ScheduleEvent {
+  eventId?: number | string;
+  name?: string;
+  title?: string;
+  subject?: string;
   room?: string;
-  start: string;
-  end: string;
+  location?: string;
   startDate?: string;
+  endDate?: string;
+  start?: string;
+  end?: string;
 }
 
-interface Props {
-  size: WidgetSize;
-}
+const timeFormat = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' });
 
-export default function ScheduleWidget({ size }: Props) {
-  const [lessons, setLessons] = useState<Lesson[]>([]);
+export default function ScheduleWidget({ size }: { size: WidgetSize }) {
+  const [events, setEvents] = useState<ScheduleEvent[]>([]);
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
+  const [now, setNow] = useState(() => new Date());
 
   useEffect(() => {
-    apiFetch<{ success: boolean; schedule?: any[] }>('/api/schedule')
-      .then((res) => {
-        const arr = Array.isArray(res?.schedule) ? res.schedule : [];
-        const today = new Date().toISOString().slice(0, 10);
-        const toTime = (d: Date) => d.toTimeString().slice(0, 5);
-        const mapped: Lesson[] = arr
-          .filter((ev) => {
-            const s = ev.startDate ?? ev.start ?? '';
-            return s.startsWith(today);
-          })
-          .map((ev) => {
-            const s = new Date(ev.startDate ?? ev.start);
-            const e = new Date(ev.endDate ?? ev.end);
-            return {
-              name: ev.name ?? ev.title ?? ev.subject ?? 'Lesson',
-              teacher: ev.teacher ?? undefined,
-              room: ev.room ?? ev.location ?? undefined,
-              start: isNaN(s.getTime()) ? '' : toTime(s),
-              end: isNaN(e.getTime()) ? '' : toTime(e),
-              startDate: ev.startDate ?? ev.start ?? '',
-            };
-          });
-        setLessons(mapped);
-      })
-      .catch(() => {})
+    apiFetch<{ schedule?: ScheduleEvent[] }>('/api/schedule')
+      .then((response) => setEvents(Array.isArray(response.schedule) ? response.schedule : []))
+      .catch(() => setFailed(true))
       .finally(() => setLoading(false));
   }, []);
 
-  const now = new Date();
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(new Date()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
 
-  const limit = size.endsWith('x1') ? 3 : 8;
+  if (loading) return <WidgetLoading />;
+  if (failed) return <WidgetEmpty icon={CalendarDays}>Schedule could not be loaded.</WidgetEmpty>;
 
-  if (loading) return <LoadingRows rows={3} />;
-  if (lessons.length === 0) return <Empty text="No lessons today!" />;
+  const today = now.toDateString();
+  const lessons = events.flatMap((event) => {
+    const start = new Date(event.startDate ?? event.start ?? '');
+    const end = new Date(event.endDate ?? event.end ?? '');
+    return start.toDateString() === today ? [{ event, start, end }] : [];
+  });
+  if (!lessons.length) return <WidgetEmpty icon={CalendarDays}>No lessons today.</WidgetEmpty>;
+
+  const firstUpcoming = lessons.findIndex(({ end }) => end > now);
+  const compact = size.endsWith('x1');
+  const visible = compact && firstUpcoming > 0 ? lessons.slice(firstUpcoming) : lessons;
 
   return (
-    <div className="h-full space-y-1.5 overflow-y-auto">
-      {lessons.slice(0, limit).map((lesson, i) => {
-        const start = parseTime(lesson.start, now);
-        const end = parseTime(lesson.end, now);
-        const isNow = start <= now && now <= end;
+    <ol className={widgetListClassName}>
+      {visible.map(({ event, start, end }, index) => {
+        const active = start <= now && now < end;
+        const next = !active && start > now && index === (compact ? 0 : firstUpcoming);
+        const room = event.room ?? event.location;
 
         return (
-          <motion.div
-            key={i}
-            initial={{ opacity: 0, x: -4 }}
-            animate={{ opacity: 1, x: 0 }}
-            transition={{ delay: i * 0.05 }}
-            className={cn(
-              'flex items-center gap-2.5 rounded-lg px-2 py-1.5 transition-colors',
-              isNow ? 'bg-brand-dim' : 'hover:bg-white/3'
-            )}
+          <li
+            key={event.eventId ?? start.getTime()}
+            className={cn(widgetRowClassName, active && 'bg-brand-dim rounded-md')}
           >
-            <div className="text-muted-foreground w-20 shrink-0 text-[10px] tabular-nums">
-              {lesson.start}–{lesson.end}
-            </div>
+            <WidgetItemIcon icon={BookOpen} className={active ? 'text-brand-strong' : undefined} />
             <div className="min-w-0 flex-1">
-              <p className="truncate text-xs font-medium">{lesson.name}</p>
-              {lesson.room && (
-                <p className="text-muted-foreground flex items-center gap-0.5 text-[10px]">
-                  <MapPin className="h-2.5 w-2.5" />
-                  {lesson.room}
-                </p>
-              )}
-            </div>
-            {isNow && (
-              <span
-                className="shrink-0 rounded-full px-1.5 py-0.5 text-[9px] font-semibold"
-                style={{ background: 'oklch(0.65 0.22 278 / 20%)', color: 'oklch(0.75 0.15 278)' }}
+              <p className={cn(widgetTitleClassName, 'break-words')}>
+                {event.name ?? event.title ?? event.subject ?? 'Lesson'}
+              </p>
+              <div
+                className={cn(
+                  widgetDetailClassName,
+                  'mt-1 flex flex-wrap items-center gap-x-2 gap-y-1'
+                )}
               >
-                NOW
-              </span>
-            )}
-          </motion.div>
+                <span className="inline-flex items-center gap-1 tabular-nums">
+                  <Clock aria-hidden="true" className="size-3.5" />
+                  <time dateTime={start.toISOString()}>{timeFormat.format(start)}</time>
+                  {Number.isFinite(end.getTime()) && (
+                    <>
+                      - <time dateTime={end.toISOString()}>{timeFormat.format(end)}</time>
+                    </>
+                  )}
+                </span>
+                {room && (
+                  <span className="inline-flex min-w-0 items-center gap-1">
+                    <MapPin aria-hidden="true" className="size-3.5 shrink-0" />
+                    <span className="break-words">{room}</span>
+                  </span>
+                )}
+                {(active || next) && (
+                  <span className="text-brand-strong font-semibold">
+                    {active ? 'In progress' : 'Up next'}
+                  </span>
+                )}
+              </div>
+            </div>
+          </li>
         );
       })}
-    </div>
+    </ol>
   );
-}
-
-function parseTime(timeStr: string, base: Date): Date {
-  const [h, m] = timeStr.split(':').map(Number);
-  const d = new Date(base);
-  d.setHours(h ?? 0, m ?? 0, 0, 0);
-  return d;
-}
-
-function LoadingRows({ rows }: { rows: number }) {
-  return (
-    <div className="space-y-2">
-      {Array.from({ length: rows }).map((_, i) => (
-        <div
-          key={i}
-          className="h-8 animate-pulse rounded-md"
-          style={{ background: 'oklch(1 0 0 / 5%)' }}
-        />
-      ))}
-    </div>
-  );
-}
-
-function Empty({ text }: { text: string }) {
-  return <p className="text-muted-foreground py-6 text-center text-xs">{text}</p>;
 }

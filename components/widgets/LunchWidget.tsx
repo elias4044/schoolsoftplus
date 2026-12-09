@@ -1,139 +1,108 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { motion } from 'framer-motion';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { useState } from 'react';
+import { ChevronLeft, ChevronRight, UtensilsCrossed } from 'lucide-react';
 
-import { apiFetch } from '@/lib/api-client';
-import type { WidgetSize } from '@/lib/widgets/types';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
+import { useCachedResource } from '@/lib/cache';
+import { fetchLunch, getWeek, lunchKey } from '@/lib/cache/lunch';
+import { cn } from '@/lib/utils';
+import { menuIconButtonClassName } from '@/components/ui/menu-styles';
 
-interface LunchDay {
-  day: string;
-  meals: string[];
-}
-interface Props {
-  size: WidgetSize;
-}
+import {
+  WidgetEmpty,
+  WidgetItemIcon,
+  widgetListClassName,
+  WidgetLoading,
+  widgetRowClassName,
+} from './WidgetContent';
 
-function getWeekInfo(offset: number) {
-  const now = new Date();
-  const startOfYear = new Date(now.getFullYear(), 0, 1);
-  const dayOfYear = Math.floor((now.getTime() - startOfYear.getTime()) / 86400000);
-  const week = String(Math.ceil((dayOfYear + startOfYear.getDay() + 1) / 7) + offset).padStart(
-    2,
-    '0'
-  );
-  const year = String(now.getFullYear());
-  const d = new Date(now);
-  d.setDate(d.getDate() + offset * 7);
-  const label = `Week ${week}, ${year}`;
-  return { week, year, label };
-}
+const weekdayFormat = new Intl.DateTimeFormat('en-GB', { weekday: 'long' });
 
-export default function LunchWidget({ size }: Props) {
-  const [menu, setMenu] = useState<LunchDay[]>([]);
-  const [loading, setLoading] = useState(true);
+export default function LunchWidget() {
   const [offset, setOffset] = useState(0);
+  const { monday, week, year } = getWeek(offset);
+  const { data, error } = useCachedResource(lunchKey(year, week), () => fetchLunch(year, week));
 
-  const { week, year, label } = getWeekInfo(offset);
+  const todayIndex = offset === 0 ? ((new Date().getDay() + 6) % 7) + 1 : 0;
+  const menu = (data ?? [])
+    .map((day) => {
+      const date = new Date(monday);
+      date.setDate(monday.getDate() + day.dayId - 1);
 
-  useEffect(() => {
-    setLoading(true);
-    type ApiDish = { dish?: string };
-    type ApiDay = { dayId: number; dishes?: ApiDish[] };
-    const weekdays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];
-
-    apiFetch<{ success: boolean; data: ApiDay[] }>('/api/lunch', { params: { week, year } })
-      .then((res) => {
-        const arr = Array.isArray(res?.data) ? res.data : [];
-        setMenu(
-          arr.map((d) => ({
-            day: weekdays[(d.dayId ?? 1) - 1] ?? `Day ${d.dayId}`,
-            meals: (d.dishes ?? [])
-              .flatMap((ds) => (ds.dish ?? '').split(/\r?\n\r?\n/))
-              .map((s) => s.replace(/\r?\n/g, ' ').trim())
-              .filter(Boolean),
-          }))
-        );
-      })
-      .catch(() => setMenu([]))
-      .finally(() => setLoading(false));
-  }, [week, year]);
-
-  const today = new Date().toLocaleDateString('en-SE', { weekday: 'long' });
-  const compact = size === '2x1' || size === '1x2' || size === '1x1';
+      return {
+        id: day.dayId,
+        name: weekdayFormat.format(date),
+        today: day.dayId === todayIndex,
+        meals: (day.dishes ?? [])
+          .flatMap(({ dish }) => (dish ?? '').split(/\r?\n\r?\n/))
+          .map((meal) => meal.replace(/\s+/g, ' ').trim())
+          .filter(Boolean),
+      };
+    })
+    .sort((first, second) => Number(second.today) - Number(first.today) || first.id - second.id);
 
   return (
-    <div className="flex h-full flex-col gap-2">
-      <div className="flex items-center justify-between">
-        <p className="text-muted-foreground text-[11px]">{label}</p>
-        <div className="flex items-center gap-1">
-          <Button
-            variant="ghost"
-            size="icon"
-            className="h-5 w-5"
-            onClick={() => setOffset((o) => o - 1)}
+    <div className="flex h-full flex-col">
+      <div className="border-border/60 flex shrink-0 items-center justify-between gap-2 border-b pb-1">
+        <p aria-live="polite" className="text-muted-foreground px-1 text-xs font-medium">
+          Week {week}, {year}
+        </p>
+        <div className="flex">
+          <button
+            type="button"
+            aria-label="Previous lunch week"
+            className={cn(menuIconButtonClassName, 'size-9')}
+            onClick={() => setOffset((value) => value - 1)}
           >
-            <ChevronLeft className="h-3 w-3" />
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon"
-            className="h-5 w-5"
-            onClick={() => setOffset((o) => o + 1)}
+            <ChevronLeft aria-hidden="true" className="size-4" />
+          </button>
+          <button
+            type="button"
+            aria-label="Next lunch week"
+            className={cn(menuIconButtonClassName, 'size-9')}
+            onClick={() => setOffset((value) => value + 1)}
           >
-            <ChevronRight className="h-3 w-3" />
-          </Button>
+            <ChevronRight aria-hidden="true" className="size-4" />
+          </button>
         </div>
       </div>
 
-      {loading ? (
-        <div className="space-y-2">
-          {[1, 2, 3].map((i) => (
-            <div key={i} className="h-12 animate-pulse rounded-lg bg-white/5" />
-          ))}
-        </div>
-      ) : menu.length === 0 ? (
-        <p className="text-muted-foreground py-4 text-center text-xs">No menu available.</p>
+      {data === null ? (
+        error ? (
+          <WidgetEmpty icon={UtensilsCrossed}>Lunch menu could not be loaded.</WidgetEmpty>
+        ) : (
+          <WidgetLoading />
+        )
+      ) : !menu.some((day) => day.meals.length) ? (
+        <WidgetEmpty icon={UtensilsCrossed}>No lunch menu for this week.</WidgetEmpty>
       ) : (
-        <div className="flex-1 space-y-2 overflow-y-auto">
-          {(compact ? menu.filter((d) => d.day === today) || menu.slice(0, 2) : menu).map((day) => (
-            <div
-              key={day.day}
-              className={`rounded-lg p-2.5 ${day.day === today ? 'bg-brand-dim border-primary/20 border' : 'bg-white/3'}`}
-            >
-              <div className="mb-1.5 flex items-center justify-between">
-                <p className="text-xs font-semibold">{day.day}</p>
-                {day.day === today && (
-                  <Badge
-                    className="px-1.5 py-0 text-[9px]"
-                    style={{
-                      background: 'oklch(0.65 0.22 278 / 20%)',
-                      color: 'oklch(0.75 0.15 278)',
-                      border: '1px solid oklch(0.65 0.22 278 / 30%)',
-                    }}
-                  >
-                    Today
-                  </Badge>
+        <ul className={widgetListClassName}>
+          {menu.map((day) => (
+            <li key={day.id} className={widgetRowClassName}>
+              <WidgetItemIcon
+                icon={UtensilsCrossed}
+                className={day.today ? 'bg-brand-dim text-brand-strong' : undefined}
+              />
+              <div className="min-w-0">
+                <h3 className="text-foreground text-sm font-semibold">
+                  {day.name}{' '}
+                  {day.today && <span className="text-brand-strong ml-1 text-xs">Today</span>}
+                </h3>
+                {day.meals.length ? (
+                  <ul className="text-muted-foreground mt-1 space-y-1 text-xs leading-relaxed">
+                    {day.meals.map((meal, index) => (
+                      <li key={index} className="break-words">
+                        {meal}
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="text-muted-foreground mt-1 text-xs">No meal listed</p>
                 )}
               </div>
-              {day.meals.length === 0 ? (
-                <p className="text-muted-foreground text-[10px]">No menu</p>
-              ) : (
-                <ul className="space-y-0.5">
-                  {day.meals.map((m, i) => (
-                    <li key={i} className="text-foreground/80 flex items-start gap-1.5 text-[11px]">
-                      <span className="text-primary/50 mt-0.5 shrink-0">·</span>
-                      {m}
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
+            </li>
           ))}
-        </div>
+        </ul>
       )}
     </div>
   );

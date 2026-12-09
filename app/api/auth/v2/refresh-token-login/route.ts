@@ -6,9 +6,10 @@ import {
   refreshAuthV2Session,
   syncPasskeyRefreshToken,
 } from '@/app/api/auth/v2/lib';
+import { saveSignedInAccount } from '@/app/api/lib/accountCookies';
 import { recordLogin } from '@/app/api/lib/loginStats';
 import { readRouteBody } from '@/app/api/lib/requestBody';
-import { withValidation } from '@/app/api/lib/routeValidation';
+import { InputError, withValidation } from '@/app/api/lib/routeValidation';
 import { trackLoginEvent } from '@/app/api/lib/statsHelper';
 
 export const POST = withValidation(async function POST(req: NextRequest) {
@@ -56,8 +57,14 @@ export const POST = withValidation(async function POST(req: NextRequest) {
     });
 
     applyAuthV2Cookies(res, session);
-    return res;
+    return saveSignedInAccount(req, res, {
+      school: session.school,
+      userId: session.userId,
+      username: session.username,
+      name: session.name,
+    });
   } catch (error) {
+    if (error instanceof InputError) throw error;
     if (error instanceof AuthV2Error) {
       return NextResponse.json({ success: false, error: error.message }, { status: error.status });
     }

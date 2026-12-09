@@ -1,22 +1,25 @@
 import { NextRequest, NextResponse } from 'next/server';
 
+import { applyAuthV2Cookies } from '@/app/api/auth/v2/lib';
+import { authV2CallbackUrl, authV2Origin } from '@/app/api/auth/v2/origin';
+import { saveSignedInAccount } from '@/app/api/lib/accountCookies';
 import { recordLogin } from '@/app/api/lib/loginStats';
 import { exchangeCodeForToken, fetchSchoolsoftSession } from '@/app/api/lib/mobileAuth';
-import { withValidation } from '@/app/api/lib/routeValidation';
+import { InputError, withValidation } from '@/app/api/lib/routeValidation';
 import { requestSchoolsoftCookies } from '@/app/api/lib/schoolsoftCookies';
 import { trackLoginEvent } from '@/app/api/lib/statsHelper';
 
 /**
  * GET /api/auth/v2/callback?code=xxx&state=yyy
  *
- * OAuth 2.0 PKCE callback — SchoolSoft redirects here after the user logs in
+ * OAuth 2.0 PKCE callback â€” SchoolSoft redirects here after the user logs in
  * via the SchoolSoft UI.
  *
  * Steps:
  *  1. Validate the `state` parameter against the PKCE cookie.
  *  2. Exchange `code` + `verifier` for a SchoolSoft access token (OAuth PKCE).
  *  3. Use the access token to acquire a JSESSIONID session via SchoolSoft's
- *     eva-apps endpoint — so the rest of the app's regular API routes work.
+ *     eva-apps endpoint â€” so the rest of the app's regular API routes work.
  *  4. Set the same session cookies as the password-based login flow.
  *  5. Additionally store the SS access + refresh tokens for auto-renewal.
  *  6. Track the login event in Firestore (same as the regular login).
@@ -24,30 +27,34 @@ import { trackLoginEvent } from '@/app/api/lib/statsHelper';
  */
 export const GET = withValidation(async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
+  const origin = authV2Origin(req);
   const code = searchParams.get('code');
   const state = searchParams.get('state');
   const error = searchParams.get('error');
+  const rawPkce = req.cookies.get('ssp_v2_pkce')?.value;
+  let adding = false;
+  try {
+    adding = rawPkce ? JSON.parse(rawPkce)?.add === true : false;
+  } catch {
+    // Invalid PKCE cookies are handled below.
+  }
 
-  /*  SchoolSoft returned an error  */
+  const loginError = (message: string) => {
+    const url = new URL('/login', origin);
+    url.searchParams.set('authv2_error', message);
+    if (adding) url.searchParams.set('add', '1');
+    return NextResponse.redirect(url);
+  };
+
   if (error || !code) {
-    const msg = encodeURIComponent(
+    return loginError(
       error === 'access_denied'
         ? 'Login was cancelled.'
         : 'SchoolSoft login failed. Please try again.'
     );
-    return NextResponse.redirect(new URL(`/login?authv2_error=${msg}`, req.url));
   }
 
-  /*  Read & validate the PKCE cookie  */
-  const rawPkce = req.cookies.get('ssp_v2_pkce')?.value;
-  if (!rawPkce) {
-    return NextResponse.redirect(
-      new URL(
-        '/login?authv2_error=' + encodeURIComponent('Session expired. Please try again.'),
-        req.url
-      )
-    );
-  }
+  if (!rawPkce) return loginError('Session expired. Please try again.');
 
   let pkce: {
     verifier: string;
@@ -59,12 +66,7 @@ export const GET = withValidation(async function GET(req: NextRequest) {
   try {
     pkce = JSON.parse(rawPkce);
   } catch {
-    return NextResponse.redirect(
-      new URL(
-        '/login?authv2_error=' + encodeURIComponent('Invalid session data. Please try again.'),
-        req.url
-      )
-    );
+    return loginError('Invalid session data. Please try again.');
   }
 
   if (
@@ -76,12 +78,11 @@ export const GET = withValidation(async function GET(req: NextRequest) {
     !state ||
     pkce.state !== state
   ) {
-    return NextResponse.redirect(
-      new URL(
-        '/login?authv2_error=' + encodeURIComponent('State mismatch. Please try again.'),
-        req.url
-      )
-    );
+    return loginError('State mismatch. Please try again.');
+  }
+
+  if (pkce.redirectUri !== authV2CallbackUrl(origin)) {
+    return loginError('Sign-in started on a different domain. Please try again.');
   }
 
   const { verifier, school } = pkce;
@@ -89,12 +90,7 @@ export const GET = withValidation(async function GET(req: NextRequest) {
   /*  Exchange code + verifier for SchoolSoft token  */
   const tokenResult = await exchangeCodeForToken(school, code, verifier);
   if (!tokenResult) {
-    return NextResponse.redirect(
-      new URL(
-        '/login?authv2_error=' + encodeURIComponent('Token exchange failed. Please try again.'),
-        req.url
-      )
-    );
+    return loginError('Token exchange failed. Please try again.');
   }
 
   const ssToken = tokenResult.access_token as string | undefined;
@@ -102,20 +98,12 @@ export const GET = withValidation(async function GET(req: NextRequest) {
   const expiresIn = typeof tokenResult.expires === 'number' ? tokenResult.expires : 900;
 
   if (!ssToken) {
-    return NextResponse.redirect(
-      new URL(
-        '/login?authv2_error=' + encodeURIComponent('No access token returned. Please try again.'),
-        req.url
-      )
-    );
+    return loginError('No access token returned. Please try again.');
   }
 
   /*  Fetch canonical session info (username, userId, etc.)  */
   const sessionInfo = await fetchSchoolsoftSession(school, ssToken, pkce.orgid ?? '18');
-  if (!sessionInfo)
-    return NextResponse.redirect(
-      new URL('/login?authv2_error=Account%20verification%20failed', req.url)
-    );
+  if (!sessionInfo) return loginError('Account verification failed.');
   const username = sessionInfo.username.toLowerCase();
   const userId = sessionInfo?.userId?.toString() ?? '';
   const { ensureAccountMigration } = await import('@/app/api/lib/accountMigration');
@@ -126,7 +114,7 @@ export const GET = withValidation(async function GET(req: NextRequest) {
   }
   const orgid = pkce.orgid ?? '18';
 
-  /*  Translate the Bearer token → SchoolSoft JSESSIONID  */
+  /*  Translate the Bearer token â†’ SchoolSoft JSESSIONID  */
   // This replicates what /api/auth/session does for the mobile app.
   // SchoolSoft's eva-apps endpoint trades the Bearer token for browser
   // session cookies, making the token-based auth compatible with the
@@ -185,7 +173,7 @@ export const GET = withValidation(async function GET(req: NextRequest) {
   /*  Set cookies & redirect  */
   const ssTokenExpiresAt = Math.floor(Date.now() / 1000) + expiresIn;
 
-  const res = NextResponse.redirect(new URL('/dashboard?init', req.url));
+  const res = NextResponse.redirect(new URL('/dashboard?init', origin));
 
   // Clear the ephemeral PKCE cookie
   res.cookies.set('ssp_v2_pkce', '', {
@@ -196,61 +184,27 @@ export const GET = withValidation(async function GET(req: NextRequest) {
     maxAge: 0,
   });
 
-  const sessionCookieOpts = {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === 'production',
-    sameSite: 'lax' as const,
-    path: '/',
-    maxAge: 60 * 60 * 24 * 7, // 7 days
-  };
-
-  // Regular session cookies (same as password login) — allows all existing
-  // dashboard API routes to work without modification.
-  if (jsessionid && hash) {
-    res.cookies.set('ssp_jsessionid', jsessionid, sessionCookieOpts);
-    res.cookies.set('ssp_hash', hash, sessionCookieOpts);
-    res.cookies.set('ssp_usertype', usertype, sessionCookieOpts);
-  }
-  res.cookies.set('ssp_school', school, {
-    ...sessionCookieOpts,
-    httpOnly: false,
+  applyAuthV2Cookies(res, {
+    school,
+    orgid,
+    username,
+    userId,
+    ssToken,
+    refreshToken: refreshToken ?? '',
+    ssTokenExpiresAt,
+    jsessionid,
+    hash,
+    usertype,
   });
-  res.cookies.set('ssp_username', username, {
-    ...sessionCookieOpts,
-    httpOnly: false,
-  });
-
-  // AuthV2-specific cookies — used for token refresh when the JSESSIONID expires.
-  res.cookies.set('ssp_ss_token', ssToken, {
-    ...sessionCookieOpts,
-    maxAge: 60 * 60 * 24 * 30,
-  });
-  res.cookies.set('ssp_ss_token_expires', String(ssTokenExpiresAt), {
-    ...sessionCookieOpts,
-    httpOnly: false,
-    maxAge: 60 * 60 * 24 * 30,
-  });
-  if (refreshToken) {
-    res.cookies.set('ssp_ss_refresh_token', refreshToken, {
-      ...sessionCookieOpts,
-      maxAge: 60 * 60 * 24 * 30,
+  try {
+    return saveSignedInAccount(req, res, {
+      school,
+      userId,
+      username,
+      name: [sessionInfo.firstName, sessionInfo.lastName].filter(Boolean).join(' '),
     });
+  } catch (error) {
+    if (error instanceof InputError) return loginError(error.message);
+    throw error;
   }
-  res.cookies.set('ssp_auth_type', 'authv2', {
-    ...sessionCookieOpts,
-    httpOnly: false,
-    maxAge: 60 * 60 * 24 * 30,
-  });
-  res.cookies.set('ssp_ss_orgid', orgid, {
-    ...sessionCookieOpts,
-    httpOnly: false,
-    maxAge: 60 * 60 * 24 * 30,
-  });
-  res.cookies.set('ssp_userid', userId, {
-    ...sessionCookieOpts,
-    httpOnly: false,
-    maxAge: 60 * 60 * 24 * 30,
-  });
-
-  return res;
 });

@@ -5,9 +5,9 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { test } = require('node:test');
 const ts = require('typescript');
-const { NextRequest } = require('next/server');
+const { NextRequest, NextResponse } = require('next/server');
 
-function createLoader(stubs = {}) {
+function createLoader(stubs = {}, env = process.env) {
   const cache = new Map();
   function load(filename) {
     filename = path.resolve(filename);
@@ -28,8 +28,11 @@ function createLoader(stubs = {}) {
         exports: loaded.exports,
         Buffer,
         URL,
+        URLSearchParams,
         Headers,
         Date,
+        process: { env },
+        crypto,
         Request,
         Response,
         AbortSignal,
@@ -816,4 +819,196 @@ test('group creation stores ID members and leaving transfers administration', as
   assert.equal(left.adminUserId, '654321');
   assert.equal(left.participantIds.join(','), '654321');
   assert.equal(await api.updateGroupInfo(group.id, '123456', { groupName: 'Forbidden' }), null);
+});
+
+function browserCookieJar(initial = {}) {
+  const values = new Map(Object.entries(initial));
+  return {
+    request(path, init) {
+      return new NextRequest('https://ssp.test' + path, {
+        ...init,
+        headers: {
+          ...init?.headers,
+          cookie: Array.from(values, ([name, value]) => `${name}=${encodeURIComponent(value)}`).join('; '),
+        },
+      });
+    },
+    apply(response) {
+      for (const cookie of response.cookies.getAll()) {
+        if (cookie.maxAge === 0) values.delete(cookie.name);
+        else values.set(cookie.name, cookie.value);
+      }
+    },
+  };
+}
+
+test('adding and switching accounts preserves legacy credentials and scopes refreshes', async () => {
+  const load = createLoader({
+    './schoolsoft': { getRequestSession: () => undefined },
+  });
+  const accounts = load('app/api/lib/accountCookies.ts');
+  const handlers = load('app/api/accounts/route.ts');
+  const { ACTIVE_ACCOUNT_COOKIE, accountCookieName } = load('lib/account-contract.ts');
+  const jar = browserCookieJar({
+    ssp_school: 'school-a',
+    ssp_username: 'old.account',
+    ssp_userid: '1',
+    ssp_jsessionid: 'old-session',
+  });
+  const login = NextResponse.json({ success: true });
+  login.cookies.set('ssp_jsessionid', 'new-session');
+  login.cookies.set('ssp_ss_refresh_token', 'private-refresh');
+  const signedIn = accounts.saveSignedInAccount(jar.request('/api/login'), login, {
+    school: 'school-b', username: 'new.account', userId: '2',
+  });
+  const id = signedIn.cookies.get(ACTIVE_ACCOUNT_COOKIE).value;
+  const refreshCookieName = accountCookieName(id, 'ssp_ss_refresh_token');
+  assert.equal(signedIn.cookies.has('ssp_jsessionid'), false);
+  assert.equal(signedIn.cookies.get(refreshCookieName).httpOnly, true);
+  assert.equal(signedIn.cookies.get(refreshCookieName).path, '/api');
+  jar.apply(signedIn);
+  assert.equal(accounts.getSessionCookie(jar.request('/api/session'), 'ssp_jsessionid'), 'new-session');
+
+  const listed = await handlers.GET(jar.request('/api/accounts'));
+  const listedBody = await listed.text();
+  assert.equal(JSON.parse(listedBody).accounts.length, 2);
+  assert.doesNotMatch(listedBody, /private-refresh|old-session|new-session/);
+
+  const pendingRequest = jar.request('/api/session');
+  const switched = await handlers.POST(jar.request('/api/accounts', {
+    method: 'POST',
+    headers: { 'x-ssp-account': id },
+    body: JSON.stringify({ id: 'legacy' }),
+  }));
+  assert.equal(switched.status, 200);
+  jar.apply(switched);
+
+  const refresh = NextResponse.json({ success: true });
+  refresh.cookies.set('ssp_jsessionid', 'new-session-renewed');
+  jar.apply(accounts.scopeSessionCookies(refresh, accounts.activeAccount(pendingRequest)));
+  assert.equal(accounts.getSessionCookie(jar.request('/api/session'), 'ssp_jsessionid'), 'old-session');
+
+  const staleChange = await handlers.POST(jar.request('/api/accounts', {
+    method: 'POST',
+    headers: { 'x-ssp-account': id },
+    body: JSON.stringify({ id: 'legacy' }),
+  }));
+  assert.equal(staleChange.status, 409);
+
+  const switchBack = await handlers.POST(jar.request('/api/accounts', {
+    method: 'POST',
+    headers: { 'x-ssp-account': 'legacy' },
+    body: JSON.stringify({ id }),
+  }));
+  jar.apply(switchBack);
+  assert.equal(accounts.getSessionCookie(jar.request('/api/session'), 'ssp_jsessionid'), 'new-session-renewed');
+});
+
+test('signing out removes only the active account and late refreshes cannot revive it', async () => {
+  const load = createLoader({ './schoolsoft': { getRequestSession: () => undefined } });
+  const accounts = load('app/api/lib/accountCookies.ts');
+  const logout = load('app/api/logout/route.ts');
+  const handlers = load('app/api/accounts/route.ts');
+  const jar = browserCookieJar();
+
+  function signIn(userId) {
+    const response = NextResponse.json({ success: true });
+    response.cookies.set('ssp_jsessionid', 'session-' + userId);
+    jar.apply(accounts.saveSignedInAccount(jar.request('/api/login'), response, {
+      school: 'school', username: 'account-' + userId, userId,
+    }));
+  }
+
+  signIn('1');
+  signIn('2');
+  const signedIn = jar.request('/api/session');
+  const removed = accounts.activeAccount(signedIn);
+  jar.apply(await logout.POST(jar.request('/api/logout', { method: 'POST' })));
+  const late = NextResponse.json({ success: true });
+  late.cookies.set('ssp_jsessionid', 'late-session');
+  jar.apply(accounts.scopeSessionCookies(late, removed));
+
+  assert.equal(accounts.getSessionCookie(jar.request('/api/session'), 'ssp_jsessionid'), undefined);
+  const saved = accounts.listSavedAccounts(jar.request('/api/accounts'));
+  assert.deepEqual(Array.from(saved, ({ userId }) => userId), ['1']);
+  const denied = await handlers.POST(jar.request('/api/accounts', {
+    method: 'POST', body: JSON.stringify({ id: removed }),
+  }));
+  assert.equal(denied.status, 404);
+});
+
+test('both browser login routes keep the selected public origin through the callback', async () => {
+  const load = createLoader(
+    {
+      './schoolsoft': { getRequestSession: () => undefined },
+      '@/app/api/lib/mobileAuth': {
+        makePkcePair: () => ({ verifier: 'verifier', challenge: 'challenge' }),
+        makeState: () => 'state',
+        exchangeCodeForToken: async () => ({ access_token: 'test-access' }),
+        fetchSchoolsoftSession: async () => ({
+          username: 'test.user', userId: 42, firstName: 'Test', lastName: 'User',
+        }),
+      },
+      '@/app/api/auth/v2/lib': { applyAuthV2Cookies: () => {} },
+      '@/app/api/lib/accountMigration': { ensureAccountMigration: async () => {} },
+      '@/app/api/lib/loginStats': { recordLogin: async () => {} },
+      '@/app/api/lib/schoolsoftCookies': { requestSchoolsoftCookies: async () => ({ cookies: [] }) },
+      '@/app/api/lib/statsHelper': { trackLoginEvent: () => {} },
+    },
+    { NODE_ENV: 'production', NEXT_PUBLIC_APP_URL: 'https://ssp.elias4044.com' }
+  );
+  const callback = load('app/api/auth/v2/callback/route.ts').GET;
+  for (const [requestOrigin, headers, expected] of [
+    ['https://ssp.elias4044.com', {}, 'https://ssp.elias4044.com'],
+    ['https://ssp.e4044.com', {}, 'https://ssp.e4044.com'],
+    ['http://localhost:3000', { host: 'internal:3000', 'x-forwarded-host': 'ssp.e4044.com' }, 'https://ssp.e4044.com'],
+    ['https://ssp.e4044.com', { 'x-forwarded-host': 'untrusted.test' }, 'https://ssp.e4044.com'],
+  ]) {
+    for (const path of ['initiate', 'initiate/external']) {
+      const initiate = load(`app/api/auth/v2/${path}/route.ts`).GET;
+      const res = await initiate(new NextRequest(`${requestOrigin}/api/auth/v2/${path}?add=1`, { headers }));
+      const upstream = new URL(res.headers.get('location'));
+      const params = upstream.hash
+        ? new URLSearchParams(upstream.hash.split('?')[1])
+        : upstream.searchParams;
+      const redirectUri = `${expected}/api/auth/v2/callback`;
+      assert.equal(params.get('redirect_uri'), redirectUri);
+      if (params.has('RelayState')) {
+        const relay = new URLSearchParams(params.get('RelayState').split('?')[1]);
+        assert.equal(relay.get('redirect_uri'), redirectUri);
+      }
+      const pkce = res.cookies.get('ssp_v2_pkce').value;
+      assert.equal(JSON.parse(pkce).redirectUri, redirectUri);
+
+      for (const [query, expectedPath] of [
+        ['code=code&state=state', '/dashboard'],
+        ['error=access_denied', '/login'],
+      ]) {
+        const result = await callback(new NextRequest(`${requestOrigin}/api/auth/v2/callback?${query}`, {
+          headers: { ...headers, cookie: `ssp_v2_pkce=${encodeURIComponent(pkce)}` },
+        }));
+        const destination = new URL(result.headers.get('location'));
+        assert.equal(destination.origin, expected);
+        assert.equal(destination.pathname, expectedPath);
+        if (expectedPath === '/login') assert.equal(destination.searchParams.get('add'), '1');
+      }
+    }
+  }
+});
+
+test('AuthV2 allows configured and local origins but ignores unknown production hosts', () => {
+  const production = createLoader({}, {
+    NODE_ENV: 'production', NEXT_PUBLIC_APP_URL: 'https://school.example',
+  })('app/api/auth/v2/origin.ts');
+  assert.equal(production.authV2Origin(new NextRequest('https://untrusted.test/a', {
+    headers: { host: 'untrusted.test', 'x-forwarded-host': 'untrusted.test' },
+  })), 'https://school.example');
+  assert.equal(production.authV2Origin(new NextRequest('http://internal/a', {
+    headers: { host: 'school.example' },
+  })), 'https://school.example');
+
+  const development = createLoader({}, {
+    NODE_ENV: 'development', NEXT_PUBLIC_APP_URL: 'https://ssp.elias4044.com',
+  })('app/api/auth/v2/origin.ts');
+  assert.equal(development.authV2Origin(new NextRequest('http://localhost:3000/a')), 'http://localhost:3000');
 });

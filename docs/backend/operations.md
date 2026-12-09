@@ -12,7 +12,7 @@ This page describes configuration and verification for the checked-in backend. I
 | IMAGE_HOST_API_TOKEN                                                                               | Both image-upload handlers                                                                          |
 | GIPHY_API_KEY                                                                                      | GIF search/trending                                                                                 |
 | MOBILE_JWT_SECRET                                                                                  | HS256 signing/verification helpers; required for `/api/auth/token`                                  |
-| NEXT_PUBLIC_APP_URL                                                                                | Browser AuthV2 callback base; distinct from NEXT_PUBLIC_BASE_URL                                    |
+| NEXT_PUBLIC_APP_URL                                                                                | Custom browser AuthV2 origin and fallback; public SchoolSoft+ domains use their own origin                                    |
 | PASSKEY_RP_ID                                                                                      | WebAuthn relying-party host                                                                         |
 | PASSKEY_RP_NAME                                                                                    | Registration display name; default SchoolSoft+                                                      |
 | PASSKEY_ORIGIN                                                                                     | Expected complete origin for WebAuthn verification                                                  |

@@ -1,4 +1,6 @@
-﻿'use client';
+'use client';
+
+import { accountFetch } from '@/lib/browser-accounts';
 
 import { createContext, useContext, useEffect, useState } from 'react';
 import { Headphones, Mic, MicOff, PhoneOff, VolumeX } from 'lucide-react';
@@ -26,7 +28,7 @@ function useRemoteProfile(username: string | null): RemoteProfile | null {
   useEffect(() => {
     if (!username) return;
     let cancelled = false;
-    fetch(`/api/profile/${encodeURIComponent(username)}`)
+    accountFetch(`/api/profile/${encodeURIComponent(username)}`)
       .then((r) => r.json())
       .then((data) => {
         if (!cancelled && data.success) {
@@ -56,7 +58,7 @@ function useGroupParticipantProfiles(
     if (participantIds.length === 0) return;
     for (const username of participantIds) {
       if (profiles[username]) continue;
-      fetch(`/api/profile/${encodeURIComponent(username)}`)
+      accountFetch(`/api/profile/${encodeURIComponent(username)}`)
         .then((r) => r.json())
         .then((data) => {
           if (data.success) {
@@ -83,7 +85,7 @@ function useOwnRingtone(username: string): { ringtone: string; ringtoneCustomUrl
   useEffect(() => {
     if (!username) return;
     let cancelled = false;
-    fetch('/api/profile')
+    accountFetch('/api/profile')
       .then((r) => r.json())
       .then((data) => {
         if (!cancelled && data.success) {

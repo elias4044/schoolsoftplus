@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
+import { localAccountKey } from '../browser-accounts';
+
 /**
  * Bump CACHE_VERSION whenever a cached shape changes, so old entries are ignored.
  */
@@ -22,7 +24,7 @@ export function readCache<T>(key: string): CacheEntry<T> | null {
   if (hit) return hit as CacheEntry<T>;
   if (typeof window === 'undefined') return null;
   try {
-    const raw = localStorage.getItem(PREFIX + key);
+    const raw = localStorage.getItem(localAccountKey(PREFIX) + key);
     if (!raw) return null;
     const entry = JSON.parse(raw) as CacheEntry<T>;
     if (!entry || typeof entry.savedAt !== 'number' || !('data' in entry)) return null;
@@ -38,7 +40,7 @@ export function writeCache<T>(key: string, data: T): void {
   memory.set(key, entry);
   if (typeof window === 'undefined') return;
   try {
-    localStorage.setItem(PREFIX + key, JSON.stringify(entry));
+    localStorage.setItem(localAccountKey(PREFIX) + key, JSON.stringify(entry));
   } catch {
     /* quota exceeded or storage unavailable: memory copy still works this session */
   }
@@ -51,7 +53,7 @@ export function clearCache(keyPrefix = ''): void {
   for (const k of [...memory.keys()]) if (k.startsWith(keyPrefix)) memory.delete(k);
   if (typeof window === 'undefined') return;
   try {
-    const full = PREFIX + keyPrefix;
+    const full = localAccountKey(PREFIX) + keyPrefix;
     for (let i = localStorage.length - 1; i >= 0; i--) {
       const k = localStorage.key(i);
       if (k && k.startsWith(full)) localStorage.removeItem(k);
