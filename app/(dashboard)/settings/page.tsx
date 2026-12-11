@@ -4,7 +4,7 @@ import { accountFetch } from '@/lib/browser-accounts';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
-import { Bell, Check, KeyRound, Layout, LogOut, Palette, Play, User } from 'lucide-react';
+import { Bell, Check, KeyRound, Layout, LogOut, Palette, Play, Snowflake, User } from 'lucide-react';
 
 import { useAuth } from '@/lib/auth-context';
 import { ACCENTS, THEMES, useAppTheme } from '@/lib/theme-context';
@@ -14,6 +14,7 @@ import { Input } from '@/components/ui/input';
 import { Separator } from '@/components/ui/separator';
 import { RINGTONE_OPTIONS, useRingtone, type RingtoneId } from '@/components/CallPanel';
 import PasskeyManager from '@/components/PasskeyManager';
+import { WinterSettings } from '@/components/winter/winter-settings';
 
 /*  Ringtone preview helper */
 function RingtonePreviewButton({ id, customUrl }: { id: string; customUrl?: string }) {
@@ -232,6 +233,10 @@ export default function SettingsPage() {
               </div>
             </div>
           </div>
+        </Section>
+
+        <Section icon={Snowflake} title="Winter & Christmas">
+          <WinterSettings />
         </Section>
 
         {/*  Account  */}

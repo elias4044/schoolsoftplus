@@ -1,0 +1,79 @@
+.snow {
+  position: fixed;
+  inset: 0;
+  z-index: 31;
+  pointer-events: none;
+}
+
+.lights {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 32;
+  display: flex;
+  justify-content: space-around;
+  height: 12px;
+  border-top: 1px solid #53675c;
+  overflow: clip;
+  pointer-events: none;
+}
+
+.bulb {
+  width: 4px;
+  height: 6px;
+  margin-top: 2px;
+  border-radius: 2px 2px 50% 50%;
+  background: currentColor;
+  box-shadow: 0 0 7px currentColor;
+  opacity: 0.85;
+  transform: rotate(14deg);
+}
+
+.bulb:nth-child(odd) {
+  transform: rotate(-14deg);
+}
+
+.hat {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 16px;
+  height: 11px;
+  pointer-events: none;
+  transform: translate(22%, -15%) rotate(18deg);
+  filter: drop-shadow(0 1px 2px #0008);
+}
+
+.hatCap,
+.hatTrim,
+.hatPom {
+  position: absolute;
+  display: block;
+}
+
+.hatCap {
+  inset: 0 2px 2px 0;
+  border-radius: 75% 55% 0 0;
+  background: #e9415a;
+}
+
+.hatTrim {
+  inset: auto 1px 0 0;
+  height: 3px;
+  border-radius: 4px;
+  background: #fff3ef;
+}
+
+.hatPom {
+  top: 1px;
+  right: 0;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: #fff3ef;
+}
+
+@media (max-width: 640px) {
+  .bulb:nth-child(n + 17) {
+    display: none;
+  }
+}
