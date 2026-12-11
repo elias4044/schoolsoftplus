@@ -38,6 +38,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { AccountSwitcher } from '@/components/account-switcher';
 import { ChangelogModal } from '@/components/ChangelogModal';
 import { triggerCommandPalette } from '@/components/command-palette';
+import { SantaHat } from '@/components/winter/winter-effects';
 
 const comfortaa = Comfortaa({ subsets: ['latin'] });
 
@@ -169,7 +170,7 @@ export function Sidebar({ onAiOpen, mobileOpen = false, onMobileClose }: Sidebar
               whileHover={{ scale: 1.08, rotate: -4 }}
               whileTap={{ scale: 0.95 }}
               transition={spring}
-              className="grid size-9 shrink-0 place-items-center"
+              className="relative grid size-9 shrink-0 place-items-center"
             >
               <Image
                 src="/logo.png"
@@ -178,6 +179,7 @@ export function Sidebar({ onAiOpen, mobileOpen = false, onMobileClose }: Sidebar
                 width={32}
                 height={32}
               />
+              <SantaHat />
             </motion.div>
             <AnimatePresence initial={false}>
               {!isCollapsed && (

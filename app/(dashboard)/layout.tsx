@@ -12,6 +12,7 @@ import { currentDocumentAccount } from '@/lib/browser-accounts';
 import { CallProvider } from '@/lib/call-context';
 import { NotificationProvider } from '@/lib/notification-context';
 import { UnreadProvider } from '@/lib/unread-context';
+import { WinterProvider } from '@/lib/winter-context';
 import { menuIconButtonClassName } from '@/components/ui/menu-styles';
 import { AccountSwitcher } from '@/components/account-switcher';
 import { AiChatPanel } from '@/components/ai-chat-panel';
@@ -19,6 +20,7 @@ import { CinematicTransition } from '@/components/CinematicTransition';
 import { CommandPalette, triggerCommandPalette } from '@/components/command-palette';
 import { NotificationBell, NotificationToasts } from '@/components/NotificationCenter';
 import { Sidebar } from '@/components/sidebar';
+import { SantaHat, WinterEffects } from '@/components/winter/winter-effects';
 
 const comfortaa = Comfortaa({ subsets: ['latin'] });
 
@@ -88,8 +90,9 @@ function MobileHeader({
         <Menu className="h-5 w-5" />
       </button>
 
-      <span className={'truncate text-sm font-bold tracking-tight ' + comfortaa.className}>
-        Schoolsoft+
+      <span className={'relative min-w-0 text-sm font-bold tracking-tight ' + comfortaa.className}>
+        <span className="block truncate">Schoolsoft+</span>
+        <SantaHat />
       </span>
 
       <div className="flex items-center gap-1">
@@ -185,6 +188,7 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
       </main>
 
       {/* Global floating layers */}
+      <WinterEffects />
       <NotificationToasts />
       <AiChatPanel open={aiOpen} onClose={() => setAiOpen(false)} />
       <CommandPalette onAiOpen={() => setAiOpen(true)} />
@@ -198,7 +202,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       <NotificationProvider>
         <UnreadProvider>
           <CallProvider>
-            <DashboardShell>{children}</DashboardShell>
+            <WinterProvider>
+              <DashboardShell>{children}</DashboardShell>
+            </WinterProvider>
             {/* Cinematic reveal — sweeps away the brand curtain after login */}
             <CinematicTransition />
           </CallProvider>
