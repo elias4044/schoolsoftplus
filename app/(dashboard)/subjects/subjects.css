@@ -4,8 +4,28 @@
   min-height: 100%;
 }
 
-.subjects-workspace [id^='subject-'] {
-  scroll-margin-top: 180px;
+.directory-tools {
+  display: grid;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+}
+@container (min-width: 34rem) {
+  .directory-tools {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+  }
+}
+@media (min-height: 36rem) {
+  .directory-tools {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    background: var(--background);
+    padding-block: 0.5rem;
+  }
+  [data-search-panel] :is(button, a) {
+    scroll-margin-top: 8rem;
+  }
 }
 .grade-tracker summary {
   list-style-position: outside;
@@ -530,6 +550,7 @@ html[data-subject-transition]::view-transition-new(subject-route) {
   }
 }
 .subject-select-trigger {
+  min-width: 0;
   display: flex;
   min-height: 44px;
   width: 100%;
@@ -543,7 +564,13 @@ html[data-subject-transition]::view-transition-new(subject-route) {
   font-size: 14px;
   text-align: left;
 }
+.subject-select-trigger span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .subject-select-trigger svg {
+  flex-shrink: 0;
   transition: transform 200ms var(--subject-ease-out);
 }
 .subject-select-trigger[data-state='open'] svg {
@@ -558,7 +585,9 @@ html[data-subject-transition]::view-transition-new(subject-route) {
   min-width: var(--radix-dropdown-menu-trigger-width);
   max-width: calc(100vw - 24px);
   max-height: min(320px, var(--radix-dropdown-menu-content-available-height));
-  overflow: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
   border: 1px solid var(--border);
   border-radius: 12px;
   background: var(--popover);

@@ -1,5 +1,6 @@
 import { apiFetch } from '@/lib/api-client';
-import { dedupe, readCache, writeCache } from '@/lib/cache';
+import { fetchCached, readCache } from '@/lib/cache';
+import { schoolDay } from '@/lib/event-series';
 
 /* =========================================================
    Types
@@ -14,8 +15,12 @@ export interface ApiDay {
   dishes?: ApiDish[];
 }
 
-export function getWeek(offset: number) {
-  const now = new Date();
+export function lunchToday() {
+  return schoolDay(new Date().toISOString());
+}
+
+export function getWeek(offset: number, day = lunchToday()) {
+  const now = new Date(day + 'T12:00:00');
   const monday = new Date(now);
   monday.setDate(now.getDate() - ((now.getDay() + 6) % 7) + offset * 7);
   monday.setHours(0, 0, 0, 0);
@@ -32,23 +37,32 @@ export function getWeek(offset: number) {
   firstMonday.setDate(jan4.getDate() - ((jan4.getDay() + 6) % 7));
   const week = 1 + Math.round((monday.getTime() - firstMonday.getTime()) / (7 * 86_400_000));
 
-  const fmt = (d: Date) => d.toLocaleDateString('en-SE', { month: 'short', day: 'numeric' });
+  const fmt = (d: Date) =>
+    d.toLocaleDateString('en-GB', {
+      month: 'short',
+      day: 'numeric',
+      ...(monday.getFullYear() !== friday.getFullYear() ? { year: 'numeric' } : {}),
+    });
 
   return { monday, week, year, range: `${fmt(monday)} – ${fmt(friday)}` };
 }
 
 export const lunchKey = (year: number, week: number) => `lunch:${year}-${week}`;
 
-export function fetchLunch(year: number, week: number): Promise<ApiDay[]> {
+export function fetchLunch(year: number, week: number, force = false): Promise<ApiDay[]> {
   const key = lunchKey(year, week);
-  return dedupe(key, async () => {
-    const res = await apiFetch<{ success: boolean; data: ApiDay[] }>('/api/lunch', {
-      params: { week, year },
-    });
-    if (!Array.isArray(res?.data)) throw new Error('Invalid lunch response');
-    writeCache(key, res.data);
-    return res.data;
-  });
+  return fetchCached(
+    key,
+    60_000,
+    async () => {
+      const res = await apiFetch<{ success: boolean; data: ApiDay[] }>('/api/lunch', {
+        params: { week, year },
+      });
+      if (!Array.isArray(res?.data)) throw new Error('Invalid lunch response');
+      return res.data;
+    },
+    force
+  );
 }
 
 /**

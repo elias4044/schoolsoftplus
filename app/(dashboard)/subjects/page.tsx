@@ -1,9 +1,6 @@
 'use client';
 
-import { localAccountKey } from '@/lib/browser-accounts';
-
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { motion } from 'framer-motion';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
   CheckCheck,
@@ -19,7 +16,9 @@ import {
   Star,
   X,
 } from 'lucide-react';
+import { Tabs } from 'radix-ui';
 
+import { localAccountKey } from '@/lib/browser-accounts';
 import { useCachedResource, useIsoLayoutEffect } from '@/lib/cache';
 import {
   buildInsight,
@@ -37,20 +36,18 @@ import {
   type Subject,
   type Teacher,
 } from '@/lib/cache/subjects';
+import { cn } from '@/lib/utils';
+import { SegmentedTabs } from '@/components/ui/segmented-tabs';
 import { ResultPublishedBadge } from '@/components/subjects/ResultPublishedBadge';
+import { SubjectBooks } from '@/components/subjects/SubjectBooks';
 import { SubjectLink as Link } from '@/components/subjects/SubjectNavigation';
 import { SubjectSelect } from '@/components/subjects/SubjectSelect';
+import { SubjectSwitcher } from '@/components/subjects/SubjectSwitcher';
 
-const fadeUp = { hidden: {}, show: {} };
-const staggerContainer = { hidden: {}, show: {} };
-
-/* 
-   Types
- */
-type Tab = 'subjects' | 'completed';
+type Tab = 'subjects' | 'agenda' | 'completed';
 type ViewMode = 'grid' | 'list';
 type SortMode = 'name' | 'unread' | 'due';
-type FilterMode = 'all' | 'unread' | 'active';
+type FilterMode = 'all' | 'pinned' | 'unread' | 'active';
 type CompletedSort = 'newest' | 'oldest' | 'title';
 
 /* 
@@ -94,20 +91,6 @@ function patchPrefs(next: Record<string, unknown>) {
   }
 }
 
-/**
- * True once the entrance animation for `key` has had time to play.
- * Cards mounted after that (because a filter or sort changed) skip the
- * entrance animation, so results swap instantly instead of re-animating.
- */
-function useSettled(key: string) {
-  const [done, setDone] = useState<string | null>(null);
-  useEffect(() => {
-    const t = setTimeout(() => setDone(key), 900);
-    return () => clearTimeout(t);
-  }, [key]);
-  return done === key;
-}
-
 function personInitials(name?: string): string {
   if (!name) return '?';
   const w = name.trim().split(/\s+/).filter(Boolean);
@@ -120,7 +103,7 @@ function teacherName(t?: Teacher): string {
 
 function dueInfo(dateStr: string): { label: string; color: string } {
   const days = daysUntil(dateStr);
-  if (days === null) return { label: '', color: CALM };
+  if (days === null) return { label: 'No date', color: CALM };
   if (days < 0) return { label: 'Overdue', color: URGENT };
   if (days === 0) return { label: 'Today', color: URGENT };
   if (days === 1) return { label: 'Tomorrow', color: SOON };
@@ -175,28 +158,8 @@ function UnreadBadge({ count }: { count?: number }) {
       title={`${count} unread`}
     >
       {count}
+      <span className="sr-only"> unread</span>
     </span>
-  );
-}
-
-function PinButton({ pinned, onToggle }: { pinned: boolean; onToggle: () => void }) {
-  return (
-    <button
-      type="button"
-      onClick={(e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        onToggle();
-      }}
-      aria-label={pinned ? 'Unpin subject' : 'Pin subject'}
-      aria-pressed={pinned}
-      className={[
-        'relative z-10 flex size-11 items-center justify-center rounded-lg transition-colors',
-        pinned ? 'text-amber-300 opacity-100' : 'text-muted-foreground hover:text-foreground',
-      ].join(' ')}
-    >
-      <Star className="h-3.5 w-3.5" fill={pinned ? 'currentColor' : 'none'} />
-    </button>
   );
 }
 
@@ -229,8 +192,12 @@ function SearchBox({
   placeholder: string;
   label: string;
 }) {
+  const hint = useId();
   return (
-    <div className="relative flex-1">
+    <div className="relative min-w-0 flex-1">
+      <span className="sr-only" id={hint}>
+        Enter opens the first match. Escape clears your search.
+      </span>
       <Search className="text-muted-foreground pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2" />
       <input
         ref={inputRef}
@@ -238,21 +205,30 @@ function SearchBox({
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
         aria-label={label}
-        className="bg-card placeholder:text-muted-foreground/60 focus:border-primary/40 focus:ring-primary/15 h-11 w-full rounded-[12px] border border-white/7 pr-16 pl-9 text-sm transition focus:ring-2 focus:outline-none"
+        aria-describedby={hint}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') onChange('');
+          if (e.key === 'Enter' && value.trim() && !e.nativeEvent.isComposing) {
+            e.currentTarget
+              .closest('[data-search-panel]')
+              ?.querySelector<HTMLAnchorElement>('a[href]')
+              ?.click();
+          }
+        }}
+        className="bg-card placeholder:text-muted-foreground border-border-strong h-11 w-full rounded-lg border pr-11 pl-9 text-base @sm:text-sm"
       />
       {value ? (
         <button
-          onClick={() => onChange('')}
+          onClick={() => {
+            onChange('');
+            inputRef.current?.focus();
+          }}
           aria-label="Clear search"
           className="text-muted-foreground hover:text-foreground absolute top-1/2 right-0 flex size-11 -translate-y-1/2 items-center justify-center rounded-md hover:bg-white/5"
         >
           <X className="h-3.5 w-3.5" />
         </button>
-      ) : (
-        <kbd className="text-muted-foreground/70 absolute top-1/2 right-3 hidden -translate-y-1/2 rounded border border-white/10 px-1.5 py-0.5 text-xs sm:block">
-          /
-        </kbd>
-      )}
+      ) : null}
     </div>
   );
 }
@@ -260,201 +236,240 @@ function SearchBox({
 /** Small "Updating" hint shown while a background refresh runs on top of cached data. */
 function UpdatingHint({ show }: { show: boolean }) {
   if (!show) return null;
-  return <span className="text-muted-foreground/70 ml-2 animate-pulse text-xs">· Updating</span>;
-}
-
-/** "/" focuses the search box, Escape clears it. Only listens while the tab is active. */
-function useSearchShortcuts(
-  active: boolean,
-  inputRef: React.RefObject<HTMLInputElement | null>,
-  clear: () => void
-) {
-  useEffect(() => {
-    if (!active) return;
-    const onKey = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement | null)?.tagName;
-      const typing = tag === 'INPUT' || tag === 'TEXTAREA';
-      if (e.key === '/' && !typing && !e.metaKey && !e.ctrlKey) {
-        e.preventDefault();
-        inputRef.current?.focus();
-      }
-      if (e.key === 'Escape' && document.activeElement === inputRef.current) {
-        clear();
-        inputRef.current?.blur();
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [active, inputRef, clear]);
+  return (
+    <span className="text-muted-foreground/70 ml-2 text-xs motion-safe:animate-pulse">
+      · Updating
+    </span>
+  );
 }
 
 /* 
    Subjects: card + row
  */
-function SubjectCard({
+
+function matches(text: string, query: string) {
+  const fold = (v: string) => v.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '');
+  const hay = fold(text);
+  return fold(query.trim())
+    .split(/\s+/)
+    .every((term) => hay.includes(term));
+}
+function subjectText(s: Subject) {
+  return [s.subject, ...(s.teachers ?? []).map(teacherName)].join(' ');
+}
+
+function SubjectEntry({
   subject,
   insight,
   pinned,
-  onTogglePin,
-  instant,
+  onToggle,
+  compact,
 }: {
   subject: Subject;
   insight?: Insight;
   pinned: boolean;
-  onTogglePin: () => void;
-  instant: boolean;
+  onToggle: () => void;
+  compact: boolean;
 }) {
-  const teacher = teacherName(subject.teachers?.[0]);
-  const extraTeachers = Math.max((subject.teachers?.length ?? 0) - 1, 0);
-  const loaded = insight?.ok;
-
+  const names = (subject.teachers ?? []).map(teacherName).filter(Boolean).join(', ');
+  const tasks = insight?.upcoming ?? [];
+  const color = subject.color || FALLBACK_COLOR;
   return (
-    <motion.div
-      id={`subject-${subject.id}`}
-      variants={fadeUp}
-      initial={instant ? false : undefined}
-      className="group bg-card border-border hover:border-border-strong relative overflow-hidden rounded-[12px] border transition-colors"
+    <li
+      className={cn(
+        'group flex min-w-0 flex-col',
+        compact
+          ? '@2xl:flex-row @2xl:items-center'
+          : 'card-base hover:border-border-strong motion-safe:transition-colors'
+      )}
     >
-      {/* Stretched link covers the whole card */}
-      <Link
-        href={`/subjects/${subject.id}`}
-        className="focus-visible:outline-primary absolute inset-0 z-0 rounded-[12px] focus-visible:outline-2"
-        aria-label={`Open ${subject.subject}`}
-      />
-
-      <div className="pointer-events-none relative px-4 pt-4 pb-3 pl-5">
-        <div className="flex items-start gap-3">
-          <div
-            className="flex w-3 shrink-0 items-center justify-center pt-2"
-            style={{ color: 'var(--muted-foreground)' }}
+      <div className={cn('flex min-w-0 items-center gap-1 p-2', compact && '@2xl:flex-1')}>
+        <Link
+          href={`/subjects/${subject.id}`}
+          className="hover:bg-overlay-hover flex min-w-0 flex-1 items-center gap-3 rounded-lg p-2"
+        >
+          <span
+            aria-hidden
+            className="relative grid h-10 w-8 shrink-0 place-items-center rounded-l-sm rounded-r-md border border-white/10 shadow-sm"
+            style={{ backgroundColor: `color-mix(in oklch, ${color} 68%, #151729)` }}
           >
-            <span
-              className="size-2.5 rounded-full"
-              style={{ background: subject.color || FALLBACK_COLOR }}
-            />
-          </div>
-          <div className="min-w-0 flex-1">
-            <p className="text-lg leading-snug font-semibold">{subject.subject}</p>
-            {teacher && (
-              <p className="text-muted-foreground mt-0.5 truncate text-xs">
-                {teacher}
-                {extraTeachers > 0 && ` +${extraTeachers}`}
-              </p>
+            <span className="absolute inset-y-0 left-1 w-px bg-white/40" />
+            <span className="ml-1 text-base font-semibold text-white">
+              {subject.subject.trim().charAt(0).toUpperCase()}
+            </span>
+            <span className="absolute right-0 bottom-0.5 left-1 h-0.5 rounded-l bg-white/75" />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block leading-tight font-semibold wrap-anywhere">
+              {subject.subject}
+            </span>
+            {names && (
+              <span className="text-muted-foreground mt-1 block truncate text-sm" title={names}>
+                {names}
+              </span>
             )}
-          </div>
-          <div className="pointer-events-auto flex items-center gap-1">
-            <UnreadBadge count={subject.unreadEntities} />
-            <PinButton pinned={pinned} onToggle={onTogglePin} />
-          </div>
-        </div>
-
-        {insight?.upcoming[0] && (
-          <p className="text-muted-foreground mt-2 text-sm sm:hidden">
-            Next due: {dueInfo(insight.upcoming[0].endDate).label}
-          </p>
-        )}
-        {/* Inline info */}
-        <div className="mt-3.5 hidden min-h-[58px] border-t border-white/5 pt-3 sm:block">
-          {!insight ? (
-            <div className="space-y-2">
-              <div className="h-3 w-3/4 animate-pulse rounded bg-white/6" />
-              <div className="h-3 w-1/2 animate-pulse rounded bg-white/6" />
-            </div>
-          ) : !loaded ? (
-            <p className="text-muted-foreground/70 text-xs">Couldn&apos;t load details</p>
-          ) : insight.upcoming.length === 0 ? (
-            <p className="text-muted-foreground/80 flex items-center gap-1.5 text-xs">
-              <ClipboardList className="h-3 w-3" /> Nothing due
-            </p>
-          ) : (
-            <ul className="space-y-1.5">
-              {insight.upcoming.map((item) => (
-                <li key={item.id} className="pointer-events-auto relative z-10">
-                  <Link
-                    href={`/subjects/${subject.id}/${item.id}?type=${item.entityType.toLowerCase()}`}
-                    className="-mx-1.5 flex items-center gap-2 rounded-md px-1.5 py-1 transition-colors hover:bg-white/5"
-                  >
-                    <span className="text-foreground/85 flex-1 truncate text-xs">{item.title}</span>
-                    <DueChip item={item} />
-                  </Link>
-                </li>
-              ))}
-            </ul>
+          </span>
+          <UnreadBadge count={subject.unreadEntities} />
+        </Link>
+        <button
+          aria-pressed={pinned}
+          aria-label={(pinned ? 'Unpin ' : 'Pin ') + subject.subject}
+          title={pinned ? 'Unpin subject' : 'Pin subject'}
+          className={cn(
+            'hover:bg-overlay-hover grid size-11 shrink-0 place-items-center rounded-lg motion-safe:transition-colors',
+            pinned ? 'text-amber-400' : 'text-muted-foreground hover:text-foreground'
           )}
+          onClick={onToggle}
+        >
+          <Star className="size-4" fill={pinned ? 'currentColor' : 'none'} />
+        </button>
+      </div>
+      <div
+        className={
+          compact ? 'min-w-0 px-3 pb-2 @2xl:w-[42%] @2xl:py-2' : 'border-border mx-3 border-t py-1'
+        }
+      >
+        {!insight ? (
+          <div className="skeleton my-3 h-4 w-2/3 motion-reduce:animate-none" />
+        ) : !insight.ok ? (
+          <p className="text-muted-foreground py-3 text-sm">Assignments unavailable</p>
+        ) : !tasks.length ? (
+          <p className="text-muted-foreground flex min-h-11 items-center gap-2 px-1 text-sm">
+            <CheckCheck aria-hidden className="size-4" />
+            Nothing due
+          </p>
+        ) : (
+          tasks.slice(0, compact ? 1 : 2).map((item) => (
+            <Link
+              key={item.id}
+              className="hover:bg-overlay-hover flex min-h-11 items-center gap-2 rounded-lg px-1 text-sm"
+              href={`/subjects/${subject.id}/${item.id}?type=assignment`}
+            >
+              <span className="min-w-0 flex-1 truncate">{item.title}</span>
+              <DueChip item={item} />
+            </Link>
+          ))
+        )}
+        {!compact && tasks.length > 2 && (
+          <Link
+            href={`/subjects/${subject.id}`}
+            className="text-brand-strong inline-flex min-h-11 items-center px-1 text-sm font-medium"
+          >
+            View all {tasks.length} open assignments
+          </Link>
+        )}
+      </div>
+    </li>
+  );
+}
+
+function Agenda({
+  subjects,
+  insights,
+  active,
+}: {
+  subjects: Subject[];
+  insights: Record<string, Insight>;
+  active: boolean;
+}) {
+  const [query, setQuery] = useState('');
+  const [period, setPeriod] = useState('all');
+  const ref = useRef<HTMLInputElement>(null);
+  if (!active) return null;
+  const tasks = subjects
+    .flatMap((subject) =>
+      (insights[String(subject.id)]?.upcoming ?? []).map((item) => ({
+        subject,
+        item,
+        days: daysUntil(item.endDate),
+      }))
+    )
+    .filter(
+      ({ subject, item, days }) =>
+        matches(subjectText(subject) + ' ' + item.title + ' ' + item.type, query) &&
+        (period === 'all' ||
+          (days !== null && (period === 'late' ? days < 0 : days >= 0 && days < 7)))
+    )
+    .sort(
+      (a, b) =>
+        (a.days ?? Infinity) - (b.days ?? Infinity) ||
+        (a.item.endTime ?? '').localeCompare(b.item.endTime ?? '')
+    );
+  const pending = subjects.some((s) => !insights[String(s.id)]);
+  const failures = subjects.filter((s) => insights[String(s.id)]?.ok === false);
+  return (
+    <div data-search-panel>
+      <div className="directory-tools">
+        <SearchBox
+          label="Search open assignments"
+          placeholder="Search open work"
+          value={query}
+          onChange={setQuery}
+          inputRef={ref}
+        />
+        <div className="min-w-0 @sm:w-44">
+          <SubjectSelect
+            label="Due date"
+            value={period}
+            onValueChange={setPeriod}
+            options={[
+              { value: 'all', label: 'All dates' },
+              { value: 'week', label: 'Next 7 days' },
+              { value: 'late', label: 'Overdue' },
+            ]}
+          />
         </div>
       </div>
-    </motion.div>
+      <p role="status" className="text-muted-foreground mb-3 text-sm">
+        {tasks.length} open {tasks.length === 1 ? 'assignment' : 'assignments'}
+        {pending ? ' · Checking subjects…' : ''}
+      </p>
+      {failures.length > 0 && (
+        <p className="mb-3 text-sm wrap-anywhere">
+          Unavailable for {failures.map((s) => s.subject).join(', ')}
+        </p>
+      )}
+      {!tasks.length && !pending ? (
+        <p className="card-base p-8 text-center text-sm">No matching open assignments.</p>
+      ) : (
+        <ul className="card-base divide-border divide-y">
+          {tasks.map(({ subject, item, days }) => (
+            <li key={subject.id + ':' + item.id}>
+              <Link
+                className="hover:bg-overlay-hover flex min-h-16 items-center gap-3 rounded-lg p-3 @sm:px-5"
+                href={`/subjects/${subject.id}/${item.id}?type=assignment`}
+              >
+                <span
+                  className="h-10 w-1 shrink-0 rounded-full"
+                  style={{ backgroundColor: subject.color || FALLBACK_COLOR }}
+                />
+                <span className="min-w-0 flex-1">
+                  <span className="block font-medium wrap-anywhere">{item.title}</span>
+                  <span className="text-muted-foreground mt-1 block text-sm wrap-anywhere">
+                    {subject.subject} · {item.type}
+                  </span>
+                </span>
+                <span className="flex shrink-0 flex-col items-end gap-1 text-xs tabular-nums @xl:flex-row @xl:items-center @xl:gap-4">
+                  <DueChip item={item} />
+                  {days !== null && (
+                    <span>
+                      {new Date(item.endDate).toLocaleDateString('en-GB', {
+                        day: 'numeric',
+                        month: 'short',
+                      })}{' '}
+                      {item.endTime?.slice(0, 5)}
+                    </span>
+                  )}
+                </span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }
-
-function SubjectRow({
-  subject,
-  insight,
-  pinned,
-  onTogglePin,
-  instant,
-}: {
-  subject: Subject;
-  insight?: Insight;
-  pinned: boolean;
-  onTogglePin: () => void;
-  instant: boolean;
-}) {
-  const teacher = teacherName(subject.teachers?.[0]);
-  const next = insight?.ok ? insight.upcoming[0] : undefined;
-
-  return (
-    <motion.div
-      id={`subject-${subject.id}`}
-      variants={fadeUp}
-      initial={instant ? false : undefined}
-      className="group bg-card relative flex items-center gap-3 overflow-hidden rounded-[12px] border border-white/7 py-2.5 pr-3 pl-4 transition-colors hover:border-white/15 hover:bg-white/3"
-    >
-      <Link
-        href={`/subjects/${subject.id}`}
-        className="absolute inset-0 z-0"
-        aria-label={`Open ${subject.subject}`}
-      />
-      <div
-        className="pointer-events-none relative flex w-3 shrink-0 items-center justify-center"
-        style={{ color: 'var(--muted-foreground)' }}
-      >
-        <span
-          className="size-2.5 rounded-full"
-          style={{ background: subject.color || FALLBACK_COLOR }}
-        />
-      </div>
-      <div className="pointer-events-none relative min-w-0 flex-1">
-        <p className="text-lg leading-snug font-semibold">{subject.subject}</p>
-        {teacher && <p className="text-muted-foreground truncate text-xs">{teacher}</p>}
-      </div>
-
-      <div className="pointer-events-none relative hidden max-w-[34%] min-w-0 items-center gap-2 sm:flex">
-        {next ? (
-          <>
-            <span className="text-foreground/75 truncate text-xs">{next.title}</span>
-            <DueChip item={next} />
-          </>
-        ) : insight?.ok ? (
-          <span className="text-muted-foreground/70 text-xs">Nothing due</span>
-        ) : !insight ? (
-          <span className="h-3 w-24 animate-pulse rounded bg-white/6" />
-        ) : null}
-      </div>
-
-      <div className="relative flex shrink-0 items-center gap-1.5">
-        <UnreadBadge count={subject.unreadEntities} />
-        <PinButton pinned={pinned} onToggle={onTogglePin} />
-        <ChevronRight className="text-muted-foreground group-hover:text-primary pointer-events-none h-4 w-4 transition-colors" />
-      </div>
-    </motion.div>
-  );
-}
-
-/* 
-   Subjects view
- */
-function SubjectsView({ active }: { active: boolean }) {
+function SubjectsView({ active, agenda }: { active: boolean; agenda: boolean }) {
   // Cached subject list shows instantly; the API response replaces it when it arrives.
   const {
     data: subjectsData,
@@ -480,9 +495,6 @@ function SubjectsView({ active }: { active: boolean }) {
   const [view, setView] = useState<ViewMode>('grid');
   const [pins, setPins] = useState<string[]>([]);
   const searchRef = useRef<HTMLInputElement>(null);
-
-  const clearQuery = useCallback(() => setQuery(''), []);
-  useSearchShortcuts(active, searchRef, clearQuery);
 
   /* Restore prefs + pins */
   useIsoLayoutEffect(() => {
@@ -557,20 +569,11 @@ function SubjectsView({ active }: { active: boolean }) {
     };
   }, [subjects]);
 
-  const settled = useSettled(`${view}-${loading}`);
-
-  /* Stats */
-  /* Filtered + sorted */
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
     const list = subjects.filter((s) => {
-      if (q) {
-        const hay =
-          s.subject.toLowerCase() +
-          ' ' +
-          (s.teachers ?? []).map((t) => `${t.firstName} ${t.lastName}`.toLowerCase()).join(' ');
-        if (!hay.includes(q)) return false;
-      }
+      if (!matches(subjectText(s), q)) return false;
+      if (filter === 'pinned' && !pins.includes(String(s.id))) return false;
       if (filter === 'unread' && !(s.unreadEntities && s.unreadEntities > 0)) return false;
       if (filter === 'active' && !((insights[String(s.id)]?.active ?? 0) > 0)) return false;
       return true;
@@ -597,286 +600,237 @@ function SubjectsView({ active }: { active: boolean }) {
   const unreadSubjects = subjects.filter((s) => (s.unreadEntities ?? 0) > 0).length;
   const filtersActive = query.trim() !== '' || filter !== 'all';
 
-  const FILTERS: { id: FilterMode; label: string; count?: number }[] = [
+  const pending = subjects.some((s) => !insights[String(s.id)]);
+  const filters = [
     { id: 'all', label: 'All', count: subjects.length },
+    {
+      id: 'pinned',
+      label: 'Pinned',
+      count: subjects.filter((s) => pins.includes(String(s.id))).length,
+    },
     { id: 'unread', label: 'Unread', count: unreadSubjects },
-    { id: 'active', label: 'Open' },
-  ];
-
+    {
+      id: 'active',
+      label: 'Open',
+      count: pending ? null : subjects.filter((s) => insights[String(s.id)]?.active).length,
+    },
+  ] as const;
   return (
-    <div className={active ? '' : 'hidden'}>
-      <p className="text-muted-foreground mb-4 text-sm">
-        {loading
-          ? 'Loading…'
-          : filtersActive
-            ? `${visible.length} of ${subjects.length} subjects`
-            : `${subjects.length} subjects`}
-        <UpdatingHint show={refreshing && !loading} />
-      </p>
-
-      {/* Toolbar */}
+    <>
       {!loading && subjects.length > 0 && (
-        <div className="bg-background sticky top-0 z-20 mb-5 space-y-3 py-2">
-          <div className="flex items-center gap-2">
-            <SearchBox
-              inputRef={searchRef}
-              value={query}
-              onChange={setQuery}
-              placeholder="Search subjects or teachers"
-              label="Search subjects"
-            />
-
-            {/* View toggle */}
-            <div className="bg-card flex shrink-0 rounded-[12px] border border-white/7 p-0.5">
-              {(
-                [
-                  { id: 'grid', icon: LayoutGrid, label: 'Grid view' },
-                  { id: 'list', icon: List, label: 'List view' },
-                ] as const
-              ).map((v) => (
-                <button
-                  key={v.id}
-                  onClick={() => {
-                    setView(v.id);
-                    patchPrefs({ view: v.id });
-                  }}
-                  aria-label={v.label}
-                  aria-pressed={view === v.id}
-                  className={[
-                    'flex size-11 items-center justify-center rounded-lg transition-colors',
-                    view === v.id
-                      ? 'text-foreground bg-white/10'
-                      : 'text-muted-foreground hover:text-foreground',
-                  ].join(' ')}
+        <Agenda subjects={subjects} insights={insights} active={agenda} />
+      )}
+      <div data-search-panel hidden={!active && !(agenda && (loading || !subjects.length))}>
+        {!loading && subjects.length > 0 && (
+          <>
+            <div className="directory-tools">
+              <SearchBox
+                inputRef={searchRef}
+                value={query}
+                onChange={setQuery}
+                placeholder="Subject or teacher"
+                label="Search subjects or teachers"
+              />
+              <div className="flex items-center gap-2">
+                <div className="min-w-0 flex-1 @sm:w-36">
+                  <SubjectSelect
+                    label="Sort subjects"
+                    value={sort}
+                    onValueChange={(value) => {
+                      setSort(value as SortMode);
+                      patchPrefs({ sort: value });
+                    }}
+                    options={(Object.keys(SORT_LABELS) as SortMode[]).map((value) => ({
+                      value,
+                      label: SORT_LABELS[value],
+                    }))}
+                  />
+                </div>
+                <div
+                  role="group"
+                  aria-label="Subject layout"
+                  className="bg-card border-border flex shrink-0 rounded-xl border p-0.5"
                 >
-                  <v.icon className="h-4 w-4" />
-                </button>
-              ))}
+                  {(['grid', 'list'] as const).map((mode) => (
+                    <button
+                      key={mode}
+                      onClick={() => {
+                        setView(mode);
+                        patchPrefs({ view: mode });
+                      }}
+                      aria-label={mode === 'grid' ? 'Grid view' : 'List view'}
+                      aria-pressed={view === mode}
+                      className="text-muted-foreground aria-pressed:text-foreground aria-pressed:bg-brand-soft grid size-11 place-items-center rounded-lg motion-safe:transition-colors"
+                    >
+                      {mode === 'grid' ? (
+                        <LayoutGrid className="size-4" />
+                      ) : (
+                        <List className="size-4" />
+                      )}
+                    </button>
+                  ))}
+                </div>
+              </div>
             </div>
-          </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-1.5">
-              {FILTERS.map((f) => {
-                const on = filter === f.id;
-                return (
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+              <div
+                role="group"
+                aria-label="Filter subjects"
+                className="border-border flex w-full flex-wrap gap-1 border-b @xl:w-auto"
+              >
+                {filters.map((f) => (
                   <button
                     key={f.id}
                     onClick={() => setFilter(f.id)}
-                    aria-pressed={on}
-                    className={[
-                      'flex min-h-11 items-center gap-1.5 rounded-full border px-2 text-sm font-medium transition-colors',
-                      on
-                        ? 'bg-primary/15 border-primary/40 text-primary'
-                        : 'text-muted-foreground hover:text-foreground border-white/8 hover:border-white/20',
-                    ].join(' ')}
+                    aria-pressed={filter === f.id}
+                    className="text-muted-foreground hover:text-foreground aria-pressed:text-foreground aria-pressed:border-brand-strong flex min-h-11 flex-1 items-center justify-center gap-1.5 border-b-2 border-transparent px-1 text-sm font-medium motion-safe:transition-colors @xs:px-3"
                   >
                     {f.label}
-                    {f.count != null && <span className="tabular-nums opacity-70">{f.count}</span>}
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="max-w-28 sm:hidden">
-              <SubjectSelect
-                label="Sort subjects"
-                value={sort}
-                onValueChange={(value) => {
-                  setSort(value as SortMode);
-                  patchPrefs({ sort: value });
-                }}
-                options={(Object.keys(SORT_LABELS) as SortMode[]).map((option) => ({
-                  value: option,
-                  label: SORT_LABELS[option],
-                }))}
-              />
-            </div>
-            <div className="text-muted-foreground hidden items-center gap-1.5 text-xs sm:flex">
-              <span>Sort</span>
-              <div className="bg-card flex rounded-lg border border-white/7 p-0.5">
-                {(Object.keys(SORT_LABELS) as SortMode[]).map((s) => (
-                  <button
-                    key={s}
-                    onClick={() => {
-                      setSort(s);
-                      patchPrefs({ sort: s });
-                    }}
-                    aria-pressed={sort === s}
-                    className={[
-                      'min-h-11 rounded-md px-2.5 text-xs font-medium transition-colors',
-                      sort === s ? 'text-foreground bg-white/10' : 'hover:text-foreground',
-                    ].join(' ')}
-                  >
-                    {SORT_LABELS[s]}
+                    {f.count !== null && (
+                      <span className="text-muted-foreground hidden text-xs tabular-nums @xs:inline">
+                        {f.count}
+                      </span>
+                    )}
                   </button>
                 ))}
               </div>
+              <p role="status" className="text-muted-foreground text-sm tabular-nums">
+                {filtersActive ? visible.length + ' of ' : ''}
+                {subjects.length} subjects
+                <UpdatingHint show={refreshing || (pending && filter === 'active')} />
+              </p>
             </div>
-          </div>
-        </div>
-      )}
+          </>
+        )}
 
-      {!loading && visible.length > 0 && sort === 'name' && (
-        <nav
-          aria-label="Jump to subject letter"
-          className="mb-4 flex items-center gap-1 overflow-x-auto whitespace-nowrap"
-        >
-          <span className="text-muted-foreground mr-2 shrink-0 text-sm">Jump to</span>
-          {Array.from(
-            new Map(
-              [...visible]
-                .sort((a, b) => a.subject.localeCompare(b.subject, 'sv'))
-                .filter(
-                  (subject, index, list) =>
-                    index === 0 ||
-                    subject.subject.trim().charAt(0).toLocaleUpperCase('sv-SE') !==
-                      list[index - 1].subject.trim().charAt(0).toLocaleUpperCase('sv-SE')
-                )
-                .map((subject) => [
-                  subject.subject.trim().charAt(0).toLocaleUpperCase('sv-SE'),
-                  subject,
-                ])
-            ).entries()
-          ).map(([letter, subject]) => (
-            <a
-              key={letter}
-              href={`#subject-${subject.id}`}
-              className="subject-action min-w-11 shrink-0"
-              aria-label={`Jump to ${letter}`}
+        {loading ? (
+          <div className="grid gap-3 @2xl:grid-cols-2 @5xl:grid-cols-3 @[85rem]:grid-cols-4">
+            {[1, 2, 3, 4, 5, 6].map((i) => (
+              <div
+                key={i}
+                className="bg-card border-border h-36 rounded-[12px] border motion-safe:animate-pulse"
+              />
+            ))}
+          </div>
+        ) : subjectsFailed && subjects.length === 0 ? (
+          <div role="alert" className="text-muted-foreground py-16 text-center">
+            <p className="text-sm">Could not load your subjects.</p>
+            <button className="subject-action mt-4" onClick={() => refreshSubjects()}>
+              Try again
+            </button>
+          </div>
+        ) : subjects.length === 0 ? (
+          <div className="text-muted-foreground py-20 text-center">
+            <BookOpen className="mx-auto mb-3 h-8 w-8 opacity-50" />
+            <p className="text-sm">No subjects found.</p>
+          </div>
+        ) : filter === 'active' && pending && !visible.length ? (
+          <p className="text-muted-foreground py-10 text-center text-sm">
+            Checking open assignments…
+          </p>
+        ) : visible.length === 0 ? (
+          <div className="text-muted-foreground py-20 text-center">
+            <Search className="mx-auto mb-3 h-8 w-8 opacity-50" />
+            <p className="text-sm">No subjects match your filters.</p>
+            <button
+              onClick={() => {
+                setQuery('');
+                setFilter('all');
+                searchRef.current?.focus();
+              }}
+              className="text-brand-strong mt-3 min-h-11 text-sm underline-offset-2 hover:underline"
             >
-              {letter}
-            </a>
-          ))}
-        </nav>
-      )}
-      {/* Content */}
-      {loading ? (
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {[1, 2, 3, 4, 5, 6].map((i) => (
-            <div
-              key={i}
-              className="bg-card h-36 animate-pulse rounded-[12px] border border-white/7"
-            />
-          ))}
-        </div>
-      ) : subjectsFailed && subjects.length === 0 ? (
-        <div role="alert" className="text-muted-foreground py-16 text-center">
-          <p className="text-sm">Could not load your subjects.</p>
-          <button className="subject-action mt-4" onClick={() => refreshSubjects()}>
-            Try again
-          </button>
-        </div>
-      ) : subjects.length === 0 ? (
-        <div className="text-muted-foreground py-20 text-center">
-          <BookOpen className="mx-auto mb-3 h-8 w-8 opacity-50" />
-          <p className="text-sm">No subjects found.</p>
-        </div>
-      ) : visible.length === 0 ? (
-        <div className="text-muted-foreground py-20 text-center">
-          <Search className="mx-auto mb-3 h-8 w-8 opacity-50" />
-          <p className="text-sm">No subjects match your filters.</p>
-          <button
-            onClick={() => {
-              setQuery('');
-              setFilter('all');
-            }}
-            className="text-primary mt-3 text-xs underline-offset-2 hover:underline"
+              Clear filters
+            </button>
+          </div>
+        ) : (
+          <ul
+            key={view}
+            className={cn(
+              'motion-safe:animate-in motion-safe:fade-in motion-safe:duration-200',
+              view === 'grid'
+                ? 'grid gap-3 @2xl:grid-cols-2 @5xl:grid-cols-3 @[85rem]:grid-cols-4'
+                : 'card-base divide-border divide-y'
+            )}
           >
-            Clear filters
-          </button>
-        </div>
-      ) : (
-        <motion.div
-          key={view}
-          variants={staggerContainer}
-          initial="hidden"
-          animate="show"
-          className={
-            view === 'grid'
-              ? 'grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3'
-              : 'flex flex-col gap-2'
-          }
-        >
-          {visible.map((s) => {
-            const key = String(s.id);
-            const common = {
-              subject: s,
-              insight: insights[key],
-              pinned: pins.includes(key),
-              onTogglePin: () => togglePin(key),
-              instant: settled,
-            };
-            return view === 'grid' ? (
-              <SubjectCard key={key} {...common} />
-            ) : (
-              <SubjectRow key={key} {...common} />
-            );
-          })}
-        </motion.div>
-      )}
-    </div>
+            {visible.map((s) => (
+              <SubjectEntry
+                key={s.id}
+                subject={s}
+                insight={insights[String(s.id)]}
+                compact={view === 'list'}
+                pinned={pins.includes(String(s.id))}
+                onToggle={() => togglePin(String(s.id))}
+              />
+            ))}
+          </ul>
+        )}
+      </div>
+    </>
   );
 }
 
-/* 
-   Completed: row
- */
-function CompletedRowItem({ row, instant }: { row: CompletedRow; instant: boolean }) {
+function CompletedRowItem({ row }: { row: CompletedRow }) {
   const first = row.subjects[0];
   const color = first?.color || FALLBACK_COLOR;
   const Icon = TYPE_ICON[row.assignmentType] ?? ClipboardList;
   const extra = row.subjects.length - 1;
 
   return (
-    <motion.div variants={fadeUp} initial={instant ? false : undefined}>
-      <Link
-        href={`/subjects/${row.activityId}/${row.assignmentId}?type=assignment`}
-        className="group bg-card relative flex items-center gap-3 overflow-hidden rounded-[12px] border border-white/7 py-3 pr-3 pl-4 transition-colors hover:border-white/15 hover:bg-white/3"
+    <Link
+      href={`/subjects/${row.activityId}/${row.assignmentId}?type=assignment`}
+      className="group bg-card border-border relative flex items-center gap-3 overflow-hidden rounded-[12px] border py-3 pr-3 pl-4 transition-colors hover:border-white/15 hover:bg-white/3"
+    >
+      <div
+        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg"
+        style={{ color: 'var(--muted-foreground)' }}
       >
-        <div
-          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg"
-          style={{ color: 'var(--muted-foreground)' }}
-        >
-          <Icon className="h-4 w-4" />
-        </div>
+        <Icon className="h-4 w-4" />
+      </div>
 
-        <div className="min-w-0 flex-1">
-          <div className="flex min-w-0 items-center gap-2">
-            <p className="text-lg leading-snug font-semibold">{row.title.trim()}</p>
-            {!row.read && (
-              <span className="bg-primary h-1.5 w-1.5 shrink-0 rounded-full" title="Unread" />
-            )}
-          </div>
-          <div className="text-muted-foreground mt-2 flex flex-wrap items-center gap-2 text-xs">
-            <ResultPublishedBadge />
-            {first && (
-              <span
-                className="rounded-md px-1.5 py-0.5 font-medium"
-                style={{ background: `${color}18`, color, border: `1px solid ${color}30` }}
-              >
-                {first.name}
-                {extra > 0 && ` +${extra}`}
-              </span>
-            )}
-            <span>{row.assignmentType}</span>
-            {row.teacher && (
-              <span className="flex min-w-0 items-center gap-1.5">
-                <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-white/8 text-[8px] font-semibold">
-                  {personInitials(row.teacher)}
-                </span>
-                <span className="truncate">{row.teacher}</span>
-              </span>
-            )}
-          </div>
+      <div className="min-w-0 flex-1">
+        <div className="flex min-w-0 items-center gap-2">
+          <p className="text-base leading-snug font-semibold wrap-anywhere">{row.title.trim()}</p>
+          {!row.read && (
+            <span
+              className="bg-primary h-1.5 w-1.5 shrink-0 rounded-full"
+              aria-label="Unread"
+              role="img"
+            />
+          )}
         </div>
+        <div className="text-muted-foreground mt-2 flex flex-wrap items-center gap-2 text-xs">
+          <ResultPublishedBadge />
+          <span className="tabular-nums @3xl:hidden">{formatResultDate(row.publishDate)}</span>
+          {first && (
+            <span
+              className="max-w-full rounded-md px-1.5 py-0.5 font-medium wrap-anywhere"
+              style={{
+                background: `color-mix(in oklch, ${color} 15%, transparent)`,
+                color: 'var(--foreground)',
+              }}
+            >
+              {first.name}
+              {extra > 0 && ` +${extra}`}
+            </span>
+          )}
+          <span>{row.assignmentType}</span>
+          {row.teacher && (
+            <span className="flex min-w-0 items-center gap-1.5">
+              <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-white/8 text-[8px] font-semibold">
+                {personInitials(row.teacher)}
+              </span>
+              <span className="truncate">{row.teacher}</span>
+            </span>
+          )}
+        </div>
+      </div>
 
-        <span className="text-muted-foreground hidden shrink-0 text-xs tabular-nums sm:block">
-          {formatResultDate(row.publishDate)}
-        </span>
-        <ChevronRight className="text-muted-foreground group-hover:text-primary h-4 w-4 shrink-0 transition-colors" />
-      </Link>
-    </motion.div>
+      <span className="text-muted-foreground hidden shrink-0 text-xs tabular-nums @3xl:block">
+        {formatResultDate(row.publishDate)}
+      </span>
+      <ChevronRight className="text-muted-foreground group-hover:text-primary h-4 w-4 shrink-0 transition-colors" />
+    </Link>
   );
 }
 
@@ -904,11 +858,6 @@ function CompletedView({ active }: { active: boolean }) {
   const limit = pagination.key === filterKey ? pagination.limit : PAGE_SIZE;
   const searchRef = useRef<HTMLInputElement>(null);
 
-  const clearQuery = useCallback(() => setQuery(''), []);
-  useSearchShortcuts(active, searchRef, clearQuery);
-
-  const settled = useSettled(`completed-${loading}`);
-
   const subjectOptions = useMemo(() => {
     const map = new Map<string, { name: string; color: string; count: number }>();
     for (const r of rows) {
@@ -933,7 +882,7 @@ function CompletedView({ active }: { active: boolean }) {
       if (q) {
         const hay =
           `${r.title} ${r.teacher ?? ''} ${r.subjects.map((s) => s.name).join(' ')}`.toLowerCase();
-        if (!hay.includes(q)) return false;
+        if (!matches(hay, q)) return false;
       }
       if (subjectFilter && !r.subjects.some((s) => s.name === subjectFilter)) return false;
       if (typeFilter && r.assignmentType !== typeFilter) return false;
@@ -975,8 +924,8 @@ function CompletedView({ active }: { active: boolean }) {
   };
 
   return (
-    <div className={active ? '' : 'hidden'}>
-      <p className="text-muted-foreground mb-4 text-sm">
+    <div data-search-panel hidden={!active}>
+      <p role="status" className="text-muted-foreground mb-3 text-sm">
         {loading
           ? 'Loading…'
           : filtersActive
@@ -987,11 +936,11 @@ function CompletedView({ active }: { active: boolean }) {
 
       {loading ? (
         <div className="space-y-2">
-          <div className="bg-card h-10 animate-pulse rounded-[12px] border border-white/7" />
+          <div className="bg-card border-border h-10 rounded-[12px] border motion-safe:animate-pulse" />
           {[1, 2, 3, 4, 5, 6].map((i) => (
             <div
               key={i}
-              className="bg-card h-16 animate-pulse rounded-[12px] border border-white/7"
+              className="bg-card border-border h-16 rounded-[12px] border motion-safe:animate-pulse"
             />
           ))}
         </div>
@@ -1007,125 +956,66 @@ function CompletedView({ active }: { active: boolean }) {
         </div>
       ) : (
         <>
-          {/* Toolbar */}
-          <div className="bg-background sticky top-0 z-20 mb-5 space-y-3 py-2">
-            <div className="flex">
-              <SearchBox
-                inputRef={searchRef}
-                value={query}
-                onChange={setQuery}
-                placeholder="Search title, subject or teacher"
-                label="Search completed assignments"
+          <div className="mb-4 space-y-2">
+            <SearchBox
+              inputRef={searchRef}
+              value={query}
+              onChange={setQuery}
+              placeholder="Title, subject or teacher"
+              label="Search completed assignments"
+            />
+            <div className="grid grid-cols-2 gap-2 @3xl:grid-cols-[1fr_1fr_9rem_auto]">
+              <SubjectSelect
+                label="Subject"
+                value={subjectFilter ?? ''}
+                onValueChange={(v) => setSubjectFilter(v || null)}
+                options={[
+                  { value: '', label: 'All subjects' },
+                  ...subjectOptions.map((s) => ({
+                    value: s.name,
+                    label: s.name + ' (' + s.count + ')',
+                  })),
+                ]}
               />
-            </div>
-
-            {/* Subject chips */}
-            <div className="mb-1 flex scrollbar-thin items-center gap-1.5 overflow-x-auto pb-1">
+              <SubjectSelect
+                label="Type"
+                value={typeFilter ?? ''}
+                onValueChange={(v) => setTypeFilter(v || null)}
+                options={[
+                  { value: '', label: 'All types' },
+                  ...typeOptions.map(([value, n]) => ({ value, label: value + ' (' + n + ')' })),
+                ]}
+              />
+              <SubjectSelect
+                label="Sort completed assignments"
+                value={sort}
+                onValueChange={(v) => setSort(v as CompletedSort)}
+                options={Object.entries(COMPLETED_SORT_LABELS).map(([value, label]) => ({
+                  value,
+                  label,
+                }))}
+              />
               <button
-                onClick={() => setSubjectFilter(null)}
-                aria-pressed={subjectFilter === null}
-                className={[
-                  'min-h-11 shrink-0 rounded-full border px-3 text-xs font-medium transition-colors',
-                  subjectFilter === null
-                    ? 'bg-primary/15 border-primary/40 text-primary'
-                    : 'text-muted-foreground hover:text-foreground border-white/8 hover:border-white/20',
-                ].join(' ')}
+                className="subject-action"
+                aria-pressed={unreadOnly}
+                onClick={() => setUnreadOnly((v) => !v)}
               >
-                All subjects
+                Unread ({unreadCount})
               </button>
-              {subjectOptions.map((s) => {
-                const on = subjectFilter === s.name;
-                return (
-                  <button
-                    key={s.name}
-                    onClick={() => setSubjectFilter(on ? null : s.name)}
-                    aria-pressed={on}
-                    className="flex min-h-11 shrink-0 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors"
-                    style={
-                      on
-                        ? {
-                            background: `${s.color}25`,
-                            borderColor: `${s.color}70`,
-                            color: s.color,
-                          }
-                        : { borderColor: 'oklch(1 0 0 / 8%)', color: 'oklch(0.65 0 0)' }
-                    }
-                  >
-                    <span className="h-1.5 w-1.5 rounded-full" style={{ background: s.color }} />
-                    {s.name}
-                    <span className="tabular-nums opacity-60">{s.count}</span>
-                  </button>
-                );
-              })}
             </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex flex-wrap items-center gap-1.5">
-                {typeOptions.map(([type, count]) => {
-                  const on = typeFilter === type;
-                  return (
-                    <button
-                      key={type}
-                      onClick={() => setTypeFilter(on ? null : type)}
-                      aria-pressed={on}
-                      className={[
-                        'flex min-h-11 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium transition-colors',
-                        on
-                          ? 'text-foreground border-white/25 bg-white/10'
-                          : 'text-muted-foreground hover:text-foreground border-white/8 hover:border-white/20',
-                      ].join(' ')}
-                    >
-                      {type}
-                      <span className="tabular-nums opacity-60">{count}</span>
-                    </button>
-                  );
-                })}
-                {unreadCount > 0 && (
-                  <button
-                    onClick={() => setUnreadOnly((u) => !u)}
-                    aria-pressed={unreadOnly}
-                    className={[
-                      'flex min-h-11 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium transition-colors',
-                      unreadOnly
-                        ? 'bg-primary/15 border-primary/40 text-primary'
-                        : 'text-muted-foreground hover:text-foreground border-white/8 hover:border-white/20',
-                    ].join(' ')}
-                  >
-                    <span className="bg-primary h-1.5 w-1.5 rounded-full" />
-                    Unread only
-                  </button>
-                )}
-              </div>
-
-              <div className="text-muted-foreground flex items-center gap-1.5 text-xs">
-                <span>Sort</span>
-                <div className="bg-card flex rounded-lg border border-white/7 p-0.5">
-                  {(Object.keys(COMPLETED_SORT_LABELS) as CompletedSort[]).map((s) => (
-                    <button
-                      key={s}
-                      onClick={() => setSort(s)}
-                      aria-pressed={sort === s}
-                      className={[
-                        'min-h-11 rounded-md px-2.5 text-xs font-medium transition-colors',
-                        sort === s ? 'text-foreground bg-white/10' : 'hover:text-foreground',
-                      ].join(' ')}
-                    >
-                      {COMPLETED_SORT_LABELS[s]}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
+            {filtersActive && (
+              <button className="text-brand-strong min-h-11 text-sm font-medium" onClick={clearAll}>
+                Clear filters
+              </button>
+            )}
           </div>
-
-          {/* List */}
           {filtered.length === 0 ? (
             <div className="text-muted-foreground py-20 text-center">
               <Search className="mx-auto mb-3 h-8 w-8 opacity-50" />
               <p className="text-sm">No assignments match your filters.</p>
               <button
                 onClick={clearAll}
-                className="text-primary mt-3 text-xs underline-offset-2 hover:underline"
+                className="text-brand-strong mt-3 text-xs underline-offset-2 hover:underline"
               >
                 Clear filters
               </button>
@@ -1140,20 +1030,11 @@ function CompletedView({ active }: { active: boolean }) {
                       <span className="tabular-nums opacity-60">{g.items.length}</span>
                     </h2>
                   )}
-                  <motion.div
-                    variants={staggerContainer}
-                    initial="hidden"
-                    animate="show"
-                    className="space-y-2"
-                  >
+                  <div className="grid gap-2 @5xl:grid-cols-2">
                     {g.items.map((r) => (
-                      <CompletedRowItem
-                        key={`${r.activityId}-${r.assignmentId}`}
-                        row={r}
-                        instant={settled}
-                      />
+                      <CompletedRowItem key={`${r.activityId}-${r.assignmentId}`} row={r} />
                     ))}
-                  </motion.div>
+                  </div>
                 </section>
               ))}
 
@@ -1185,6 +1066,7 @@ export default function SubjectsPage() {
   useIsoLayoutEffect(() => {
     try {
       const p = JSON.parse(localStorage.getItem(localAccountKey(PREFS_KEY)) ?? 'null');
+      if (p?.tab === 'agenda') setTab('agenda');
       if (p?.tab === 'completed') {
         setTab('completed');
         setCompletedVisited(true);
@@ -1200,53 +1082,39 @@ export default function SubjectsPage() {
     patchPrefs({ tab: t });
   };
 
-  const TABS: { id: Tab; label: string; icon: React.ElementType }[] = [
-    { id: 'subjects', label: 'Subjects', icon: BookOpen },
-    { id: 'completed', label: 'Completed', icon: CheckCheck },
-  ];
-
   return (
-    <div className="mx-auto max-w-7xl p-4 md:p-6">
-      <motion.div
-        initial={false}
-        className="mb-5 flex flex-wrap items-center justify-between gap-4"
-      >
-        <h1 className="flex items-center gap-2 text-2xl font-semibold tracking-tight">
-          {tab === 'subjects' ? (
-            <BookOpen className="text-muted-foreground h-5 w-5" />
-          ) : (
-            <CheckCheck className="text-muted-foreground h-5 w-5" />
-          )}
-          {tab === 'subjects' ? 'Subjects' : 'Completed'}
-        </h1>
-
-        <div
-          role="group"
-          aria-label="Subject views"
-          className="bg-card inline-flex rounded-[12px] border border-white/7 p-0.5"
-        >
-          {TABS.map((t) => (
-            <button
-              key={t.id}
-              aria-pressed={tab === t.id}
-              onClick={() => switchTab(t.id)}
-              className={[
-                'flex min-h-11 items-center gap-2 rounded-lg px-3 text-xs transition-colors sm:px-4 sm:text-sm',
-                tab === t.id
-                  ? 'text-foreground bg-white/10'
-                  : 'text-muted-foreground hover:text-foreground',
-              ].join(' ')}
-            >
-              <t.icon className="hidden h-3.5 w-3.5 sm:block" />
-              {t.label}
-            </button>
-          ))}
+    <Tabs.Root
+      value={tab}
+      onValueChange={(value) => switchTab(value as Tab)}
+      className="@container mx-auto max-w-[96rem] space-y-4 p-4 md:p-6"
+    >
+      <header className="card-base relative isolate overflow-hidden p-3 @sm:p-5">
+        <SubjectBooks />
+        <div className="relative flex flex-wrap items-center gap-x-4 gap-y-2">
+          <h1 className="flex items-center gap-2 text-xl font-bold tracking-tight @sm:text-2xl">
+            <BookOpen className="text-brand-strong hidden size-6 @xs:block" />
+            Subjects
+          </h1>
+          <SubjectSwitcher />
         </div>
-      </motion.div>
-
-      {/* Both views stay mounted once opened, so switching tabs is instant and keeps filters */}
-      <SubjectsView active={tab === 'subjects'} />
-      {completedVisited && <CompletedView active={tab === 'completed'} />}
-    </div>
+        <SegmentedTabs
+          label="Subject views"
+          className="mt-3"
+          value={tab}
+          options={[
+            { value: 'subjects', label: 'Courses', icon: BookOpen },
+            { value: 'agenda', label: 'Agenda', icon: ClipboardList },
+            { value: 'completed', label: 'Completed', icon: CheckCheck },
+          ]}
+        />
+      </header>
+      <Tabs.Content
+        value={tab}
+        className="focus-visible:outline-brand-strong rounded-lg focus-visible:outline-2"
+      >
+        <SubjectsView active={tab === 'subjects'} agenda={tab === 'agenda'} />
+        {completedVisited && <CompletedView active={tab === 'completed'} />}
+      </Tabs.Content>
+    </Tabs.Root>
   );
 }

@@ -16,6 +16,7 @@ import ShareConversationPicker from '@/components/ShareConversationPicker';
 import { SubjectContentReveal } from '@/components/subjects/SubjectContentReveal';
 import { AnimatedDisclosure } from '@/components/subjects/SubjectMotion';
 import { SubjectLink as Link } from '@/components/subjects/SubjectNavigation';
+import { SubjectSwitcher } from '@/components/subjects/SubjectSwitcher';
 
 interface AssignmentResponse {
   success: boolean;
@@ -155,10 +156,16 @@ function AssignmentDetail({
       >
         <Link href="/subjects">Subjects</Link>
         <span aria-hidden="true">/</span>
-        <Link className="inline-flex items-center gap-2" href={`/subjects/${roomId}`}>
+        <Link
+          className="inline-flex min-h-11 min-w-0 items-center gap-2 wrap-anywhere"
+          href={`/subjects/${roomId}`}
+        >
           <ArrowLeft className="size-3.5" />
           {assignment?.subjectNames || 'Subject room'}
         </Link>
+        <div className="ml-auto">
+          <SubjectSwitcher />
+        </div>
       </nav>
       <header className="mb-6 flex items-start justify-between gap-4">
         <div className="min-w-0">

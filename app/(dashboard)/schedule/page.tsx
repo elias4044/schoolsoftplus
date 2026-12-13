@@ -8,10 +8,12 @@ import {
   ChevronLeft,
   ChevronRight,
   Download,
+  Ellipsis,
   Plus,
   Printer,
   Users,
 } from 'lucide-react';
+import { Tabs } from 'radix-ui';
 
 import { clearCache, useCachedResource } from '@/lib/cache';
 import {
@@ -33,6 +35,13 @@ import {
 import { getWeekBounds, localDateKey } from '@/lib/schedule-utils';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import { SegmentedTabs } from '@/components/ui/segmented-tabs';
 import {
   Select,
   SelectContent,
@@ -145,7 +154,7 @@ export default function SchedulePage() {
       const target = event.target as HTMLElement;
       if (
         target.closest(
-          'input, textarea, select, [role="combobox"], [role="listbox"], [data-schedule-grid]'
+          'input, textarea, select, [role="combobox"], [role="listbox"], [role="tablist"], [data-schedule-grid]'
         ) ||
         target.isContentEditable
       )
@@ -243,21 +252,92 @@ export default function SchedulePage() {
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="mx-auto max-w-7xl p-4 md:p-6">
-        <header className="mb-5 flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight">
-              <CalendarDays className="text-brand-strong size-6" />
+      <Tabs.Root
+        value={view}
+        onValueChange={(value) => changeView(value as View)}
+        className="@container mx-auto max-w-7xl p-4 md:p-6"
+      >
+        <header className="mb-5 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 @6xl:grid-cols-[1fr_auto_auto] @6xl:gap-4">
+          <div className="contents @sm:block">
+            <h1 className="flex items-center gap-2 text-xl font-bold tracking-tight @sm:text-2xl">
+              <CalendarDays className="text-brand-strong hidden size-6 @xs:block" />
               Schedule
             </h1>
-            <p className="text-muted-foreground mt-1 text-sm">
+            <p className="text-muted-foreground col-span-full text-sm @sm:mt-1">
               {days.length === 7 ? `Week ${week} · ${days[0].date} – ${days[6].date}` : label}
             </p>
           </div>
 
-          <div className="flex max-w-full flex-wrap items-center gap-2">
+          <div className="col-start-2 row-start-1 flex items-center gap-2 @6xl:col-start-3">
+            <Button
+              variant="secondary"
+              size="sm"
+              className="hidden @2xl:inline-flex"
+              onClick={() => setPrintOpen(true)}
+              disabled={lessons.data === null}
+            >
+              <Printer /> Print
+            </Button>
+            {personal && (
+              <Button
+                variant="secondary"
+                size="sm"
+                className="hidden @2xl:inline-flex"
+                onClick={() => setExportOpen(true)}
+              >
+                <Download /> Export
+              </Button>
+            )}
+            {personal && (
+              <Button
+                size="sm"
+                className="h-11 gap-1 px-2.5 @sm:gap-2 @sm:px-3.5 @2xl:h-9"
+                onClick={() =>
+                  setEventDay(
+                    selectedDay === undefined && today >= start && today <= dates.sunday
+                      ? today
+                      : days[activeDay].key
+                  )
+                }
+              >
+                <Plus /> Add event
+              </Button>
+            )}
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  variant="outline"
+                  size="icon"
+                  className="size-11 rounded-lg @2xl:hidden"
+                  aria-label="More schedule actions"
+                >
+                  <Ellipsis />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem
+                  disabled={lessons.data === null}
+                  onSelect={() => setPrintOpen(true)}
+                >
+                  <Printer /> Print
+                </DropdownMenuItem>
+                {personal && (
+                  <DropdownMenuItem onSelect={() => setExportOpen(true)}>
+                    <Download /> Export
+                  </DropdownMenuItem>
+                )}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+
+          <div className="col-span-full grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 @lg:grid-cols-[minmax(0,1fr)_auto_auto] @6xl:col-span-1 @6xl:col-start-2 @6xl:row-start-1">
             {classes.error && classes.data === null ? (
-              <Button variant="outline" size="sm" onClick={classes.refresh}>
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-11 px-2 @2xl:h-9"
+                onClick={classes.refresh}
+              >
                 <Users aria-hidden="true" /> Retry classes
               </Button>
             ) : (
@@ -270,7 +350,7 @@ export default function SchedulePage() {
               >
                 <SelectTrigger
                   aria-label="Schedule source"
-                  className="border-border-strong hover:border-brand/40 hover:bg-overlay-hover h-9 min-h-9 w-auto max-w-full min-w-36 justify-start gap-2 rounded-lg bg-transparent py-0 text-sm font-semibold transition-colors motion-reduce:transition-none [&>svg]:shrink-0 [&>svg:last-child]:ml-auto"
+                  className="border-border-strong hover:border-brand/40 hover:bg-overlay-hover h-11 min-w-0 justify-start gap-1 rounded-lg bg-transparent px-2 py-0 text-sm font-semibold transition-colors motion-reduce:transition-none @xs:gap-2 @xs:px-3 @2xl:h-9 @2xl:min-h-9 @6xl:w-auto @6xl:max-w-52 @6xl:min-w-40 [&>span]:min-w-0 [&>svg]:shrink-0 [&>svg:last-child]:ml-auto"
                 >
                   <Users aria-hidden="true" className="size-4" />
                   <SelectValue />
@@ -290,11 +370,24 @@ export default function SchedulePage() {
                 </SelectContent>
               </Select>
             )}
-            <ViewToggle view={view} onChange={changeView} />
-            <div className="flex items-center gap-1">
+            <SegmentedTabs
+              compact
+              label="Schedule view"
+              value={view}
+              options={[
+                { value: 'days', label: 'Days' },
+                { value: 'timetable', label: 'Timetable' },
+              ]}
+            />
+            <div
+              role="group"
+              aria-label="Week navigation"
+              className="col-span-full grid grid-cols-[auto_1fr_auto] gap-2 @lg:col-span-1 @lg:gap-1"
+            >
               <Button
                 variant="outline"
                 size="icon-sm"
+                className="h-11 w-14 @lg:w-11 @2xl:size-9"
                 onClick={() => moveWeek(-1)}
                 aria-label="Previous week"
               >
@@ -303,6 +396,7 @@ export default function SchedulePage() {
               <Button
                 variant="outline"
                 size="sm"
+                className="h-11 @2xl:h-9"
                 onClick={() => moveWeek(0)}
                 disabled={weekOffset === 0}
               >
@@ -311,39 +405,13 @@ export default function SchedulePage() {
               <Button
                 variant="outline"
                 size="icon-sm"
+                className="h-11 w-14 @lg:w-11 @2xl:size-9"
                 onClick={() => moveWeek(1)}
                 aria-label="Next week"
               >
                 <ChevronRight />
               </Button>
             </div>
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => setPrintOpen(true)}
-              disabled={lessons.data === null}
-            >
-              <Printer /> Print
-            </Button>
-            {personal && (
-              <Button variant="secondary" size="sm" onClick={() => setExportOpen(true)}>
-                <Download /> Export
-              </Button>
-            )}
-            {personal && (
-              <Button
-                size="sm"
-                onClick={() =>
-                  setEventDay(
-                    selectedDay === undefined && today >= start && today <= dates.sunday
-                      ? today
-                      : days[activeDay].key
-                  )
-                }
-              >
-                <Plus /> Add event
-              </Button>
-            )}
           </div>
         </header>
 
@@ -429,7 +497,10 @@ export default function SchedulePage() {
           </div>
         )}
 
-        <div className="relative">
+        <Tabs.Content
+          value={view}
+          className="focus-visible:outline-brand-strong relative rounded-lg focus-visible:outline-2"
+        >
           <AnimatePresence mode="popLayout" initial={false}>
             <motion.div
               key={[
@@ -464,7 +535,7 @@ export default function SchedulePage() {
               )}
             </motion.div>
           </AnimatePresence>
-        </div>
+        </Tabs.Content>
         {details.length > 0 && (
           <CalendarItemDialog
             onEdit={(item) => {
@@ -518,38 +589,8 @@ export default function SchedulePage() {
           week={week}
           rangeLabel={classLabel ? `${range} · ${classLabel}` : range}
         />
-      </div>
+      </Tabs.Root>
     </MotionConfig>
-  );
-}
-
-function ViewToggle({ view, onChange }: { view: View; onChange: (view: View) => void }) {
-  const labels = { days: 'Days', timetable: 'Timetable' } as const;
-  return (
-    <div className="border-border bg-overlay flex rounded-lg border p-0.5">
-      {(Object.keys(labels) as View[]).map((value) => (
-        <button
-          key={value}
-          type="button"
-          aria-pressed={view === value}
-          onClick={() => onChange(value)}
-          className={cn(
-            'focus-visible:ring-ring relative isolate h-8 rounded-md px-3 text-xs font-medium transition-colors outline-none focus-visible:ring-2 motion-reduce:transition-none',
-            view === value ? 'text-foreground' : 'text-muted-foreground hover:text-foreground'
-          )}
-        >
-          {view === value && (
-            <motion.span
-              aria-hidden
-              layoutId="schedule-view"
-              className="bg-brand-soft absolute inset-0 -z-10 rounded-md"
-              transition={{ type: 'spring', stiffness: 480, damping: 38 }}
-            />
-          )}
-          {labels[value]}
-        </button>
-      ))}
-    </div>
   );
 }
 

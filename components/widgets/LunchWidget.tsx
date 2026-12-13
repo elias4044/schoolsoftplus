@@ -3,24 +3,25 @@
 import { useState } from 'react';
 import { ChevronLeft, ChevronRight, UtensilsCrossed } from 'lucide-react';
 
-import { readCache, useCachedResource } from '@/lib/cache';
-import { fetchLunch, getWeek, lunchKey, type ApiDay } from '@/lib/cache/lunch';
+import { useCachedResource } from '@/lib/cache';
+import { fetchLunch, lunchKey, type ApiDay } from '@/lib/cache/lunch';
 import { DAYS, DAYS_SHORT } from '@/lib/schedule-utils';
+import { useLunchWeek } from '@/lib/useLunchWeek';
 import { Button } from '@/components/ui/button';
 
 import { WidgetContent, WidgetNotice, WidgetTag } from './WidgetContent';
 
 export default function LunchWidget() {
-  const [offset, setOffset] = useState(0);
-  const [selectedDay, setSelectedDay] = useState<number | null>(null);
-  const { week, year, range } = getWeek(offset);
+  const { offset, week, year, range, weekday, moveWeek: changeWeek } = useLunchWeek();
+  const [selected, setSelected] = useState<{ key: string; day: number } | null>(null);
   const key = lunchKey(year, week);
-  const today = ((new Date().getDay() + 6) % 7) + 1;
-  const preferredDay = selectedDay ?? (offset === 0 && today <= 5 ? today : 1);
+  const today = weekday + 1;
+  const preferredDay =
+    selected?.key === key ? selected.day : offset === 0 && today <= 5 ? today : 1;
 
   function moveWeek(delta: number) {
-    setOffset((value) => value + delta);
-    setSelectedDay(null);
+    changeWeek(delta);
+    setSelected(null);
   }
 
   return (
@@ -52,7 +53,7 @@ export default function LunchWidget() {
         week={week}
         preferredDay={preferredDay}
         today={offset === 0 ? today : null}
-        onSelectDay={setSelectedDay}
+        onSelectDay={(day) => setSelected({ key, day })}
       />
     </>
   );
@@ -72,12 +73,7 @@ function LunchMenu({
   onSelectDay: (day: number) => void;
 }) {
   const key = lunchKey(year, week);
-  const resource = useCachedResource<ApiDay[]>(key, (force) => {
-    const cached = readCache<ApiDay[]>(key);
-    return !force && cached && Date.now() - cached.savedAt < 60_000
-      ? Promise.resolve(cached.data)
-      : fetchLunch(year, week);
-  });
+  const resource = useCachedResource<ApiDay[]>(key, (force) => fetchLunch(year, week, force));
   return (
     <WidgetContent resource={resource} empty="No lunch menu for this week.">
       {(menu) => {

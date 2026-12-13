@@ -1,0 +1,54 @@
+.feature {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse 52% 130% at 87% 68%, #f197522b, transparent),
+    linear-gradient(112deg, var(--card), color-mix(in oklch, var(--card), #ed895f 7%));
+}
+.art {
+  position: absolute;
+  width: min(39%, 430px);
+  right: 2%;
+  top: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+@container (width < 42rem) {
+  .art {
+    width: clamp(100px, 32%, 158px);
+    right: 1%;
+    top: 4px;
+    transform: none;
+  }
+  .feature {
+    background: radial-gradient(ellipse 65% 140px at 90% 15%, #f197522b, transparent), var(--card);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .steam {
+    animation: steam 3.8s ease-in-out infinite;
+  }
+  .reveal {
+    animation: arrive 0.24s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+}
+@keyframes steam {
+  0% {
+    transform: translateY(8px);
+    opacity: 0;
+  }
+  40% {
+    opacity: 0.55;
+  }
+  100% {
+    transform: translateY(-12px);
+    opacity: 0;
+  }
+}
+@keyframes arrive {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+}

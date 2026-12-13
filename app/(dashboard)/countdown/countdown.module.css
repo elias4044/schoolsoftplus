@@ -1,0 +1,231 @@
+.scene,
+.scene > * {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.scene {
+  overflow: hidden;
+  background: #070d1d;
+  container-type: size;
+}
+.scene .sun {
+  top: 56%;
+  width: 29cqh;
+  height: 29cqh;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  background: linear-gradient(#fff9da, #ffbf83);
+  box-shadow: 0 0 70px #ffae8699;
+}
+.scene .mountains {
+  min-width: 720px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+.scrim {
+  background: linear-gradient(95deg, #080d20f7 0%, #080d20c9 33%, transparent 78%);
+}
+.shade {
+  background: linear-gradient(#070d2133, #070d2199 48%, #070d2133 80%, #070d2188);
+}
+.shade::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse, #0b102b66, transparent 70%);
+}
+@container (max-width: 580px) {
+  .scrim {
+    background: linear-gradient(#080d20b0, #080d2099 65%, #080d2033);
+  }
+  .scene .sun {
+    top: 68%;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .scene::after {
+    content: '';
+    position: absolute;
+    top: 8%;
+    right: 12%;
+    width: 10%;
+    height: 1px;
+    background: linear-gradient(90deg, white, transparent);
+    opacity: 0;
+    animation: meteor 14s 2s linear infinite;
+  }
+  .stars {
+    animation: drift 55s ease-in-out infinite alternate;
+  }
+  .sky {
+    animation: glow 12s ease-in-out infinite alternate;
+  }
+  .digit {
+    animation: tick 0.25s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  .enter {
+    animation: appear 0.38s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+}
+@keyframes meteor {
+  0% {
+    transform: rotate(-25deg);
+    opacity: 0;
+  }
+  2% {
+    opacity: 0.85;
+  }
+  7%,
+  100% {
+    transform: rotate(-25deg) translateX(-260%);
+    opacity: 0;
+  }
+}
+@keyframes drift {
+  to {
+    transform: translate3d(3%, -4%, 0);
+    opacity: 0.55;
+  }
+}
+@keyframes glow {
+  to {
+    opacity: 0.74;
+  }
+}
+@keyframes tick {
+  from {
+    transform: translateY(0.32em);
+    opacity: 0;
+  }
+}
+@keyframes appear {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+.clock {
+  display: flex;
+  align-items: start;
+  gap: 0.22em;
+  font-size: min(10.5cqw, 4.5rem);
+  line-height: 1;
+  font-weight: 550;
+  letter-spacing: -0.025em;
+  font-variant-numeric: tabular-nums;
+}
+.clock[data-long='true'] {
+  font-size: min(8cqw, 3.8rem);
+}
+.unit {
+  display: grid;
+  justify-items: center;
+  gap: 0.14em;
+}
+.unit small {
+  font-size: clamp(0.65rem, 1.8cqw, 0.82rem);
+  font-weight: 500;
+  letter-spacing: 0.025em;
+  line-height: 1.5;
+  color: #ffffffe0;
+}
+.unit + .unit {
+  position: relative;
+  padding-left: 0.35em;
+}
+.unit + .unit::before {
+  content: ':';
+  position: absolute;
+  left: 0;
+  top: 0.06em;
+  font-weight: 300;
+  color: #ffffff70;
+  font-size: 0.8em;
+}
+.cinema {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  background: #070d1d;
+  color: white;
+  overflow: auto;
+  isolation: isolate;
+  padding: max(12px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
+    max(12px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+}
+.cinema .scene {
+  position: fixed;
+  z-index: -1;
+}
+.cinema .mountains {
+  top: 50%;
+  height: 50%;
+}
+.cinema .sun {
+  top: 77%;
+  width: 15cqmin;
+  height: 15cqmin;
+}
+.cinema > div:not(.scene) {
+  text-shadow: 0 2px 12px #080d2099;
+}
+.cinema .clock {
+  justify-content: center;
+  font-size: min(13vw, 22dvh);
+  font-weight: 450;
+}
+.cinema .clock[data-long='true'] {
+  font-size: min(9vw, 19dvh);
+}
+.cinema .unit small {
+  font-size: clamp(0.75rem, 1.4vw, 1.3rem);
+}
+.cinema button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  height: 44px;
+  border-radius: 50%;
+}
+.cinema button:is(:hover, :focus-visible, [aria-pressed='true']) {
+  background: #ffffff26;
+}
+.cinema svg:not(.stars, .mountains) {
+  width: 20px;
+  height: 20px;
+}
+@media (max-aspect-ratio: 4/5) {
+  .cinema .clock {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 0.35em 0.1em;
+    font-size: min(23vw, 13dvh);
+  }
+  .cinema .clock[data-long='true'] {
+    font-size: min(13vw, 10dvh);
+  }
+  .cinema .unit {
+    padding: 0;
+  }
+  .cinema .unit:first-child:nth-last-child(3) {
+    grid-column: span 2;
+  }
+  .cinema .unit::before {
+    display: none;
+  }
+}
+@media (max-height: 500px) {
+  .cinema {
+    padding-block: 4px;
+  }
+  .cinema .note {
+    display: none;
+  }
+}

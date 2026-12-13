@@ -168,11 +168,9 @@ function DayCard({
   onCreate?: (day: string) => void;
 }) {
   return (
-    <motion.section
-      layout="position"
-      transition={{ type: 'spring', stiffness: 420, damping: 36 }}
+    <section
       className={cn(
-        'animate-in fade-in slide-in-from-bottom-1 min-w-0 rounded-xl border duration-200 motion-reduce:animate-none',
+        'min-w-0 rounded-xl border motion-safe:animate-in motion-safe:fade-in motion-safe:duration-150',
         day.today ? 'today-card' : 'card-base'
       )}
     >
@@ -224,7 +222,7 @@ function DayCard({
           <p className="text-muted-foreground py-7 text-center text-xs">Nothing scheduled</p>
         )}
       </div>
-    </motion.section>
+    </section>
   );
 }
 
@@ -273,7 +271,7 @@ export function ScheduleDays({
             >
               {day.key === current.key && (
                 <motion.span
-                  layoutId="schedule-mobile-day"
+                  layoutId={`schedule-mobile-day-${days.length}`}
                   aria-hidden
                   className="bg-brand-soft absolute inset-0 -z-10 rounded-lg"
                   transition={{ type: 'spring', stiffness: 480, damping: 38 }}
@@ -338,11 +336,9 @@ export function ScheduleTimetable({
       tabIndex={0}
     >
       <div
-        className="grid p-2 pb-4 motion-safe:transition-[grid-template-columns,min-width] motion-safe:duration-200"
+        className="grid p-2 pb-4"
         style={{
-          gridTemplateColumns:
-            '3rem repeat(5,minmax(0,1fr)) ' +
-            (days.length === 7 ? 'minmax(0,1fr) minmax(0,1fr)' : 'minmax(0,0fr) minmax(0,0fr)'),
+          gridTemplateColumns: `3rem repeat(${days.length}, minmax(0, 1fr))`,
           minWidth: `${3 + days.length * 9}rem`,
         }}
       >
@@ -372,7 +368,6 @@ export function ScheduleTimetable({
             {day.short} <span className="text-muted-foreground text-xs">{day.number}</span>
           </h2>
         ))}
-        {days.length === 5 && <div aria-hidden className="col-span-2" />}
         {hasUntimed && (
           <>
             <div className="text-muted-foreground px-1 pt-2 text-right text-[10px]">Daily</div>
@@ -385,7 +380,6 @@ export function ScheduleTimetable({
             ))}
           </>
         )}
-        {hasUntimed && days.length === 5 && <div aria-hidden className="col-span-2" />}
         {hasSlots && (
           <>
             <div className="relative" style={{ height }}>
