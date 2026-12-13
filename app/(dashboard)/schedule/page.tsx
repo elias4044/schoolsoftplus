@@ -1,77 +1,133 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
-import { motion } from 'framer-motion';
-import { CalendarDays, ChevronLeft, ChevronRight, Printer } from 'lucide-react';
-
-import { useCachedResource } from '@/lib/cache';
-import { fetchSchedule, prefetchScheduleWeeks, scheduleKey } from '@/lib/cache/schedule';
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { AnimatePresence, motion, MotionConfig, useReducedMotion } from 'framer-motion';
 import {
-  DAYS,
-  DAYS_SHORT,
-  durationLabel,
-  formatMinutes,
-  getTimeRange,
-  getWeekBounds,
-  layoutLessons,
-  lessonAccent,
-  localDateKey,
-  toMinutes,
-  type Lesson,
-} from '@/lib/schedule-utils';
+  CalendarDays,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Download,
+  Plus,
+  Printer,
+  Users,
+} from 'lucide-react';
+
+import { clearCache, useCachedResource } from '@/lib/cache';
+import {
+  calendarKey,
+  fetchCalendarResource,
+  fetchSchedule,
+  fetchScheduleClasses,
+  prefetchScheduleWeeks,
+  scheduleClassesKey,
+  scheduleKey,
+} from '@/lib/cache/schedule';
+import {
+  buildCalendarDay,
+  mergeScheduleItems,
+  offsetDay,
+  weekendItemCount,
+  type CalendarItem,
+} from '@/lib/schedule-calendar';
+import { getWeekBounds, localDateKey } from '@/lib/schedule-utils';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import { CalendarExport } from '@/components/calendar-export';
+import {
+  CalendarItemDialog,
+  EventEditor,
+  ScheduleDays,
+  ScheduleTimetable,
+} from '@/components/schedule-calendar';
 import { PrintScheduleDialog } from '@/components/schedule-print';
 
 type View = 'days' | 'timetable';
-type LessonState = 'none' | 'past' | 'now' | 'upcoming';
-
-interface WeekDay {
-  key: string;
-  label: string;
-  short: string;
-  date: string;
-  dayNumber: number;
-  isToday: boolean;
-  lessons: Lesson[];
-}
 
 const VIEW_KEY = 'schedule:view';
-const PX_PER_MIN = 2;
-const pillSpring = { type: 'spring', stiffness: 420, damping: 34 } as const;
+const PERSONAL_SCHEDULE = 'personal';
+const DAY_NAME = new Intl.DateTimeFormat('en-SE', { weekday: 'long' });
+const SHORT_DAY = new Intl.DateTimeFormat('en-SE', { weekday: 'short' });
+const SHORT_DATE = new Intl.DateTimeFormat('en-SE', { month: 'short', day: 'numeric' });
+const EMPTY_CALENDAR: CalendarItem[] = [];
+
+function subscribeView(listener: () => void) {
+  window.addEventListener('storage', listener);
+  return () => window.removeEventListener('storage', listener);
+}
+
+function savedView(): View {
+  try {
+    if (localStorage.getItem(VIEW_KEY) === 'timetable') return 'timetable';
+  } catch {}
+  return 'days';
+}
+
+function useCalendar(
+  resource: Parameters<typeof fetchCalendarResource>[0],
+  dates: Parameters<typeof fetchCalendarResource>[1],
+  enabled: boolean
+) {
+  const key = enabled ? calendarKey(resource, dates.monday) : `schedule:inactive:${resource}`;
+  return useCachedResource(key, (force) =>
+    enabled ? fetchCalendarResource(resource, dates, force) : Promise.resolve(EMPTY_CALENDAR)
+  );
+}
 
 export default function SchedulePage() {
+  const reduced = useReducedMotion();
+  const [direction, setDirection] = useState(0);
   const [weekOffset, setWeekOffset] = useState(0);
-  const [view, setView] = useState<View>('days');
-  const [selectedDay, setSelectedDay] = useState(0);
+  const [scheduleSource, setScheduleSource] = useState(PERSONAL_SCHEDULE);
+  const [viewOverride, setViewOverride] = useState<View>();
+  const storedView = useSyncExternalStore(subscribeView, savedView, () => 'days' as const);
+  const view = viewOverride ?? storedView;
+  const [selectedDay, setSelectedDay] = useState<number>();
   const [printOpen, setPrintOpen] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
+  const [editing, setEditing] = useState<CalendarItem>();
+  const [eventDay, setEventDay] = useState<string>();
+  const [details, setDetails] = useState<CalendarItem[]>([]);
+  const [deleteNotice, setDeleteNotice] = useState('');
+  const [weekendKey, setWeekendKey] = useState<string>();
   const [now, setNow] = useState(() => new Date());
 
   const { monday, week, range, label } = useMemo(() => getWeekBounds(weekOffset), [weekOffset]);
+  const start = localDateKey(monday);
+  const dates = { monday: start, sunday: offsetDay(start, 6), week };
+  const personal = scheduleSource === PERSONAL_SCHEDULE;
+  const classId = personal ? undefined : scheduleSource;
+  const today = localDateKey(now);
+  const minutes = now.getHours() * 60 + now.getMinutes();
+  const dialogOpen = exportOpen || printOpen || !!eventDay || details.length > 0;
 
-  // Cached lessons for this week show instantly; the API response replaces them when it arrives.
-  // Each week has its own cache entry, so flipping between weeks you've seen is instant too.
-  const { data, refreshing, error, refresh } = useCachedResource(scheduleKey(week), () =>
-    fetchSchedule(week)
-  );
-  const lessons = useMemo(() => data ?? [], [data]);
-  // Nothing to show yet (also covers the frame between switching weeks and reading the cache).
-  const loading = data === null && !error;
-  // Only show the error state when there's no cached data to fall back on.
-  const failed = error && data === null;
-
-  const todayKey = localDateKey(now);
-  const nowMinutes = now.getHours() * 60 + now.getMinutes();
-
+  const classes = useCachedResource(scheduleClassesKey, fetchScheduleClasses);
+  const classLabel = classes.data?.find((option) => option.id === classId)?.label;
+  const lessons = useCachedResource(scheduleKey(week, classId), () => fetchSchedule(week, classId));
+  const events = useCalendar('events', dates, personal);
+  const refreshEvents = events.refresh;
   useEffect(() => {
-    try {
-      const saved = localStorage.getItem(VIEW_KEY);
-      if (saved === 'days' || saved === 'timetable') setView(saved);
-    } catch {}
-  }, []);
+    if (!personal) return;
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') refreshEvents();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, [personal, refreshEvents]);
+
+  const coursework = useCalendar('coursework', dates, personal);
+  const assignments = useCalendar('assignments', dates, personal);
 
   function changeView(next: View) {
-    setView(next);
+    setDirection(0);
+    setViewOverride(next);
     try {
       localStorage.setItem(VIEW_KEY, next);
     } catch {}
@@ -83,494 +139,430 @@ export default function SchedulePage() {
   }, []);
 
   useEffect(() => {
-    if (weekOffset !== 0) return;
-    const dow = (new Date().getDay() + 6) % 7;
-    setSelectedDay(dow <= 4 ? dow : 0);
-  }, [weekOffset]);
-
-  useEffect(() => {
-    function onKey(e: KeyboardEvent) {
-      if (printOpen || e.altKey || e.ctrlKey || e.metaKey) return;
-      const target = e.target as HTMLElement;
-      if (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable)
+    function onKey(event: KeyboardEvent) {
+      if (dialogOpen || event.altKey || event.ctrlKey || event.metaKey || event.defaultPrevented)
         return;
-      if (e.key === 'ArrowLeft') setWeekOffset((o) => o - 1);
-      if (e.key === 'ArrowRight') setWeekOffset((o) => o + 1);
+      const target = event.target as HTMLElement;
+      if (
+        target.closest(
+          'input, textarea, select, [role="combobox"], [role="listbox"], [data-schedule-grid]'
+        ) ||
+        target.isContentEditable
+      )
+        return;
+      if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+        setSelectedDay(undefined);
+        const delta = event.key === 'ArrowLeft' ? -1 : 1;
+        setDirection(delta);
+        setWeekOffset((offset) => offset + delta);
+      }
     }
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [printOpen]);
+  }, [dialogOpen]);
 
-  // Once the visible week has settled, quietly warm the neighbouring weeks so the arrows feel instant.
-  // Weeks cached within the last minute are skipped, so stepping through weeks doesn't refetch constantly.
   useEffect(() => {
-    if (refreshing) return;
-    void prefetchScheduleWeeks([weekOffset + 1, weekOffset - 1], { maxAgeMs: 60_000 });
-  }, [weekOffset, refreshing]);
+    if (!lessons.refreshing) {
+      void prefetchScheduleWeeks([weekOffset + 1, weekOffset - 1], { classId, maxAgeMs: 60_000 });
+    }
+  }, [classId, weekOffset, lessons.refreshing]);
 
-  const days: WeekDay[] = useMemo(
+  const items = useMemo(
     () =>
-      DAYS.map((dayLabel, i) => {
-        const d = new Date(monday);
-        d.setDate(d.getDate() + i);
-        const key = localDateKey(d);
-        return {
-          key,
-          label: dayLabel,
-          short: DAYS_SHORT[i],
-          date: d.toLocaleDateString('en-SE', { month: 'short', day: 'numeric' }),
-          dayNumber: d.getDate(),
-          isToday: key === todayKey,
-          lessons: lessons
-            .filter((l) => l.date === key)
-            .sort((a, b) => toMinutes(a.start) - toMinutes(b.start)),
-        };
-      }),
-    [monday, lessons, todayKey]
+      mergeScheduleItems(
+        lessons.data ?? [],
+        personal,
+        events.data,
+        coursework.data,
+        assignments.data
+      ),
+    [lessons.data, personal, events.data, coursework.data, assignments.data]
   );
 
-  const totalLessons = lessons.length;
+  const announcements = items.filter(
+    (item) => item.schoolAnnouncement && item.startDay <= dates.sunday && item.endDay >= start
+  );
+  const allDays = useMemo(() => {
+    const daily = items.filter((item) => !item.schoolAnnouncement);
+    const weekDays = Array.from({ length: 7 }, (_, index) => {
+      const key = offsetDay(start, index);
+      const date = new Date(`${key}T12:00:00`);
+      return {
+        key,
+        name: DAY_NAME.format(date),
+        short: SHORT_DAY.format(date),
+        date: SHORT_DATE.format(date),
+        number: date.getDate(),
+        today: key === today,
+        ...buildCalendarDay(daily, key),
+      };
+    });
+    return weekDays;
+  }, [start, today, items]);
+  const weekendCount = weekendItemCount(items, start);
+  const weekendId = scheduleSource + ':' + start;
+  const expanded = weekendCount > 0 && weekendKey === weekendId;
+  const days = expanded ? allDays : allDays.slice(0, 5);
+  const activeDay = Math.min(
+    days.length - 1,
+    selectedDay ??
+      Math.max(
+        0,
+        days.findIndex((day) => day.today)
+      )
+  );
+  const visibleItems = items.filter(
+    (item) => item.startDay <= days[days.length - 1].key && item.endDay >= start
+  );
+  const lessonCount = visibleItems.filter((item) => item.kind === 'lesson').length;
+  const eventCount = visibleItems.filter((item) => item.kind === 'event').length;
+  const courseworkCount = visibleItems.length - lessonCount - eventCount;
+  const printLessons = useMemo(
+    () => lessons.data?.filter((item) => !item.category || item.category === 'lesson') ?? [],
+    [lessons.data]
+  );
 
-  function stateOf(l: Lesson): LessonState {
-    if (l.date !== todayKey) return 'none';
-    if (nowMinutes >= toMinutes(l.end)) return 'past';
-    if (nowMinutes >= toMinutes(l.start)) return 'now';
-    return 'upcoming';
+  const resources = [
+    { label: 'lessons', ...lessons },
+    ...(personal
+      ? [
+          { label: 'events', ...events },
+          { label: 'coursework', ...coursework },
+          { label: 'assignments', ...assignments },
+        ]
+      : []),
+  ];
+  const pending = resources.some((resource) => resource.loading);
+  const failed = resources.filter((resource) => resource.error);
+
+  function moveWeek(delta: number) {
+    setSelectedDay(undefined);
+    setDirection(delta || -Math.sign(weekOffset));
+    setWeekOffset((offset) => (delta === 0 ? 0 : offset + delta));
   }
 
   return (
-    <div className="mx-auto max-w-6xl p-4 md:p-6">
-      <motion.div
-        initial={{ opacity: 0, y: -8 }}
-        animate={{ opacity: 1, y: 0 }}
-        className="mb-6 flex flex-wrap items-center justify-between gap-3"
-      >
-        <div>
-          <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight">
-            <CalendarDays className="text-brand-strong size-6" />
-            Schedule
-          </h1>
-          <p className="text-muted-foreground mt-0.5 text-sm">
-            {label}
-            {!loading && totalLessons > 0 && (
-              <span className="ml-2 opacity-60">· {totalLessons} lessons</span>
+    <MotionConfig reducedMotion="user">
+      <div className="mx-auto max-w-7xl p-4 md:p-6">
+        <header className="mb-5 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight">
+              <CalendarDays className="text-brand-strong size-6" />
+              Schedule
+            </h1>
+            <p className="text-muted-foreground mt-1 text-sm">
+              {days.length === 7 ? `Week ${week} · ${days[0].date} – ${days[6].date}` : label}
+            </p>
+          </div>
+
+          <div className="flex max-w-full flex-wrap items-center gap-2">
+            {classes.error && classes.data === null ? (
+              <Button variant="outline" size="sm" onClick={classes.refresh}>
+                <Users aria-hidden="true" /> Retry classes
+              </Button>
+            ) : (
+              <Select
+                value={scheduleSource}
+                onValueChange={(source) => {
+                  setDirection(0);
+                  setScheduleSource(source);
+                }}
+              >
+                <SelectTrigger
+                  aria-label="Schedule source"
+                  className="border-border-strong hover:border-brand/40 hover:bg-overlay-hover h-9 min-h-9 w-auto max-w-full min-w-36 justify-start gap-2 rounded-lg bg-transparent py-0 text-sm font-semibold transition-colors motion-reduce:transition-none [&>svg]:shrink-0 [&>svg:last-child]:ml-auto"
+                >
+                  <Users aria-hidden="true" className="size-4" />
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent align="start">
+                  <SelectItem value={PERSONAL_SCHEDULE}>My schedule</SelectItem>
+                  {classes.data?.map((option) => (
+                    <SelectItem key={option.id} value={option.id}>
+                      {option.label}
+                    </SelectItem>
+                  ))}
+                  {!classes.data?.length && (
+                    <SelectItem value="class-status" disabled>
+                      {classes.refreshing ? 'Loading classes…' : 'No classes available'}
+                    </SelectItem>
+                  )}
+                </SelectContent>
+              </Select>
             )}
-            {refreshing && !loading && (
-              <span className="ml-2 animate-pulse text-xs opacity-60">· Updating</span>
+            <ViewToggle view={view} onChange={changeView} />
+            <div className="flex items-center gap-1">
+              <Button
+                variant="outline"
+                size="icon-sm"
+                onClick={() => moveWeek(-1)}
+                aria-label="Previous week"
+              >
+                <ChevronLeft />
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => moveWeek(0)}
+                disabled={weekOffset === 0}
+              >
+                Today
+              </Button>
+              <Button
+                variant="outline"
+                size="icon-sm"
+                onClick={() => moveWeek(1)}
+                aria-label="Next week"
+              >
+                <ChevronRight />
+              </Button>
+            </div>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => setPrintOpen(true)}
+              disabled={lessons.data === null}
+            >
+              <Printer /> Print
+            </Button>
+            {personal && (
+              <Button variant="secondary" size="sm" onClick={() => setExportOpen(true)}>
+                <Download /> Export
+              </Button>
+            )}
+            {personal && (
+              <Button
+                size="sm"
+                onClick={() =>
+                  setEventDay(
+                    selectedDay === undefined && today >= start && today <= dates.sunday
+                      ? today
+                      : days[activeDay].key
+                  )
+                }
+              >
+                <Plus /> Add event
+              </Button>
+            )}
+          </div>
+        </header>
+
+        {(visibleItems.length > 0 || pending || weekendCount > 0) && (
+          <p className="text-muted-foreground mb-2 flex flex-wrap gap-x-3 text-xs" role="status">
+            {lessonCount > 0 && (
+              <span>
+                {lessonCount} {lessonCount === 1 ? 'lesson' : 'lessons'}
+              </span>
+            )}
+            {eventCount > 0 && (
+              <span>
+                {eventCount} {eventCount === 1 ? 'event' : 'events'}
+              </span>
+            )}
+            {courseworkCount > 0 && (
+              <span>
+                {courseworkCount} coursework {courseworkCount === 1 ? 'item' : 'items'}
+              </span>
+            )}
+            {pending && <span>Loading schedule items…</span>}
+            {weekendCount > 0 && (
+              <button
+                type="button"
+                aria-expanded={expanded}
+                onClick={() => {
+                  setWeekendKey(expanded ? undefined : weekendId);
+                  setSelectedDay(
+                    expanded
+                      ? undefined
+                      : allDays[5].slots.length || allDays[5].untimed.length
+                        ? 5
+                        : 6
+                  );
+                }}
+                className="animate-in fade-in slide-in-from-top-1 text-brand-strong hover:bg-brand-soft focus-visible:ring-ring ml-auto inline-flex items-center gap-1 rounded-md px-2 py-1 font-medium focus-visible:ring-2 motion-reduce:animate-none"
+              >
+                {expanded ? 'Hide weekend' : 'Show weekend'} ({weekendCount}){' '}
+                <ChevronDown
+                  className={cn(
+                    'size-3.5 transition-transform motion-reduce:transition-none',
+                    expanded && 'rotate-180'
+                  )}
+                />
+              </button>
             )}
           </p>
-        </div>
+        )}
 
-        <div className="flex flex-wrap items-center gap-2">
-          <ViewToggle value={view} onChange={changeView} />
-          <div className="flex items-center gap-1.5">
-            <Button
-              variant="outline"
-              size="icon-sm"
-              onClick={() => setWeekOffset((o) => o - 1)}
-              aria-label="Previous week"
-            >
-              <ChevronLeft />
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setWeekOffset(0)}
-              disabled={weekOffset === 0}
-            >
-              Today
-            </Button>
-            <Button
-              variant="outline"
-              size="icon-sm"
-              onClick={() => setWeekOffset((o) => o + 1)}
-              aria-label="Next week"
-            >
-              <ChevronRight />
+        {announcements.map((item) => (
+          <button
+            type="button"
+            className="text-muted-foreground hover:text-foreground mb-2 block max-w-full truncate text-left text-xs underline underline-offset-4"
+            key={item.id}
+            onClick={() => setDetails([item])}
+          >
+            {item.title}
+          </button>
+        ))}
+        {deleteNotice && (
+          <div
+            role="status"
+            className="text-muted-foreground mb-2 flex items-center justify-between text-sm"
+          >
+            {deleteNotice}
+            <Button size="xs" variant="ghost" onClick={() => setDeleteNotice('')}>
+              Dismiss
             </Button>
           </div>
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={() => setPrintOpen(true)}
-            disabled={loading || failed}
-          >
-            <Printer />
-            Print
-          </Button>
-        </div>
-      </motion.div>
-
-      {loading ? (
-        <ScheduleSkeleton />
-      ) : failed ? (
-        <EmptyState
-          title="Couldn't load the schedule"
-          action={
-            <Button variant="secondary" size="sm" onClick={refresh}>
+        )}
+        {failed.length > 0 && (
+          <div className="border-border mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border p-2 pl-3">
+            <p className="text-muted-foreground text-sm" role="status">
+              Couldn’t refresh {failed.map(({ label }) => label).join(', ')}.
+            </p>
+            <Button
+              size="xs"
+              variant="outline"
+              onClick={() => failed.forEach(({ refresh }) => refresh())}
+            >
               Try again
             </Button>
-          }
-        />
-      ) : totalLessons === 0 ? (
-        <EmptyState
-          title="No lessons this week"
-          description="Nothing is scheduled for these days."
-        />
-      ) : view === 'timetable' ? (
-        <Timetable
-          days={days}
-          nowMinutes={nowMinutes}
-          showNow={weekOffset === 0}
-          stateOf={stateOf}
-        />
-      ) : (
-        <DaysView
-          days={days}
-          selectedDay={selectedDay}
-          onSelectDay={setSelectedDay}
-          stateOf={stateOf}
-        />
-      )}
+          </div>
+        )}
 
-      <PrintScheduleDialog
-        open={printOpen}
-        onClose={() => setPrintOpen(false)}
-        lessons={lessons}
-        monday={monday}
-        week={week}
-        rangeLabel={range}
-      />
-    </div>
+        <div className="relative">
+          <AnimatePresence mode="popLayout" initial={false}>
+            <motion.div
+              key={[
+                start,
+                scheduleSource,
+                view,
+                pending && !visibleItems.length ? 'loading' : 'ready',
+              ].join(':')}
+              initial={reduced ? false : { opacity: 0, x: direction * 10, y: direction ? 0 : 4 }}
+              animate={{ opacity: 1, x: 0, y: 0 }}
+              exit={{ opacity: 0, pointerEvents: 'none' }}
+              transition={{ duration: reduced ? 0 : 0.17, ease: [0.2, 0.8, 0.2, 1] }}
+            >
+              {pending && !visibleItems.length ? (
+                <ScheduleSkeleton />
+              ) : view === 'timetable' ? (
+                <ScheduleTimetable
+                  onCreate={personal ? setEventDay : undefined}
+                  days={days}
+                  minutes={minutes}
+                  onOpen={setDetails}
+                />
+              ) : (
+                <ScheduleDays
+                  onCreate={personal ? setEventDay : undefined}
+                  days={days}
+                  selectedDay={activeDay}
+                  onSelectDay={setSelectedDay}
+                  minutes={minutes}
+                  onOpen={setDetails}
+                />
+              )}
+            </motion.div>
+          </AnimatePresence>
+        </div>
+        {details.length > 0 && (
+          <CalendarItemDialog
+            onEdit={(item) => {
+              setDetails([]);
+              setEditing(item);
+              setEventDay(item.startDay);
+            }}
+            onDeleted={(item, detailsCleared) => {
+              setDetails([]);
+              setDeleteNotice(
+                detailsCleared
+                  ? 'Event deleted.'
+                  : 'Deleted from SchoolSoft. Private details could not be removed.'
+              );
+              clearCache('schedule:events:');
+              events.refresh();
+              lessons.refresh();
+            }}
+            items={details}
+            onClose={() => setDetails([])}
+          />
+        )}
+        {exportOpen && <CalendarExport onClose={() => setExportOpen(false)} />}
+        {eventDay && (
+          <EventEditor
+            resources={[...(assignments.data ?? []), ...(coursework.data ?? [])]}
+            existing={editing}
+            day={eventDay}
+            onClose={() => {
+              if (editing) setDetails([editing]);
+              setEventDay(undefined);
+              setEditing(undefined);
+            }}
+            onSaved={(event) => {
+              setDeleteNotice('');
+              setEventDay(undefined);
+              setEditing(undefined);
+              if (editing) setDetails([event]);
+              if (!event.editable) return;
+              clearCache('schedule:events:');
+
+              events.refresh();
+            }}
+          />
+        )}
+        <PrintScheduleDialog
+          open={printOpen}
+          onClose={() => setPrintOpen(false)}
+          lessons={printLessons}
+          monday={monday}
+          week={week}
+          rangeLabel={classLabel ? `${range} · ${classLabel}` : range}
+        />
+      </div>
+    </MotionConfig>
   );
 }
 
-function ViewToggle({ value, onChange }: { value: View; onChange: (v: View) => void }) {
-  const options: { value: View; label: string }[] = [
-    { value: 'days', label: 'Days' },
-    { value: 'timetable', label: 'Timetable' },
-  ];
-
+function ViewToggle({ view, onChange }: { view: View; onChange: (view: View) => void }) {
+  const labels = { days: 'Days', timetable: 'Timetable' } as const;
   return (
-    <div className="border-border bg-overlay relative flex rounded-lg border p-0.5">
-      {options.map((o) => (
+    <div className="border-border bg-overlay flex rounded-lg border p-0.5">
+      {(Object.keys(labels) as View[]).map((value) => (
         <button
-          key={o.value}
+          key={value}
           type="button"
-          onClick={() => onChange(o.value)}
+          aria-pressed={view === value}
+          onClick={() => onChange(value)}
           className={cn(
-            'relative h-8 rounded-md px-3 text-xs font-medium transition-colors',
-            value === o.value ? 'text-foreground' : 'text-muted-foreground hover:text-foreground'
+            'focus-visible:ring-ring relative isolate h-8 rounded-md px-3 text-xs font-medium transition-colors outline-none focus-visible:ring-2 motion-reduce:transition-none',
+            view === value ? 'text-foreground' : 'text-muted-foreground hover:text-foreground'
           )}
         >
-          {value === o.value && (
+          {view === value && (
             <motion.span
-              layoutId="schedule-view-pill"
-              transition={pillSpring}
-              className="bg-brand-soft absolute inset-0 rounded-md"
+              aria-hidden
+              layoutId="schedule-view"
+              className="bg-brand-soft absolute inset-0 -z-10 rounded-md"
+              transition={{ type: 'spring', stiffness: 480, damping: 38 }}
             />
           )}
-          <span className="relative z-10">{o.label}</span>
+          {labels[value]}
         </button>
       ))}
     </div>
   );
 }
 
-function DaysView({
-  days,
-  selectedDay,
-  onSelectDay,
-  stateOf,
-}: {
-  days: WeekDay[];
-  selectedDay: number;
-  onSelectDay: (i: number) => void;
-  stateOf: (l: Lesson) => LessonState;
-}) {
-  const current = days[selectedDay] ?? days[0];
-
-  return (
-    <>
-      <div className="hidden items-start gap-3 lg:grid lg:grid-cols-5">
-        {days.map((day, i) => (
-          <motion.div
-            key={day.key}
-            initial={{ opacity: 0, y: 8, filter: 'blur(5px)' }}
-            animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
-            transition={{ delay: i * 0.05, duration: 0.3, ease: 'easeOut' }}
-          >
-            <DayCard day={day} stateOf={stateOf} />
-          </motion.div>
-        ))}
-      </div>
-
-      <div className="lg:hidden">
-        <div className="border-border bg-card mb-3 grid grid-cols-5 gap-1 rounded-xl border p-1">
-          {days.map((day, i) => (
-            <button
-              key={day.key}
-              type="button"
-              onClick={() => onSelectDay(i)}
-              className={cn(
-                'relative flex flex-col items-center gap-0.5 rounded-lg py-2 transition-colors',
-                selectedDay === i ? 'text-foreground' : 'text-muted-foreground'
-              )}
-            >
-              {selectedDay === i && (
-                <motion.span
-                  layoutId="schedule-day-pill"
-                  transition={pillSpring}
-                  className="bg-brand-soft absolute inset-0 rounded-lg"
-                />
-              )}
-              <span className="relative z-10 text-[11px] tracking-wide uppercase">{day.short}</span>
-              <span className="relative z-10 text-sm font-semibold">{day.dayNumber}</span>
-              {day.isToday && (
-                <span className="bg-brand absolute bottom-1 z-10 size-1 rounded-full" />
-              )}
-            </button>
-          ))}
-        </div>
-
-        <motion.div
-          key={current.key}
-          initial={{ opacity: 0, y: 6 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.2 }}
-        >
-          <DayCard day={current} stateOf={stateOf} />
-        </motion.div>
-      </div>
-    </>
-  );
-}
-
-function DayCard({ day, stateOf }: { day: WeekDay; stateOf: (l: Lesson) => LessonState }) {
-  return (
-    <section className={cn('rounded-xl border', day.isToday ? 'today-card' : 'card-base')}>
-      <header className="flex items-center justify-between px-4 pt-3 pb-1.5">
-        <div className="flex items-baseline gap-2">
-          <h2 className={cn('text-sm font-semibold', day.isToday && 'text-brand-strong')}>
-            {day.label}
-          </h2>
-          <span className="text-muted-foreground text-xs">{day.date}</span>
-        </div>
-        {day.isToday && (
-          <span className="badge-today rounded-full px-2 py-0.5 text-[10px] font-medium">
-            Today
-          </span>
-        )}
-      </header>
-
-      <div className="space-y-0.5 p-1.5">
-        {day.lessons.length === 0 ? (
-          <p className="text-muted-foreground/60 py-8 text-center text-xs">No lessons</p>
-        ) : (
-          day.lessons.map((l) => <LessonRow key={l.eventId} lesson={l} state={stateOf(l)} />)
-        )}
-      </div>
-    </section>
-  );
-}
-
-function LessonRow({ lesson, state }: { lesson: Lesson; state: LessonState }) {
-  const accent = lessonAccent(lesson.eventColor, 'var(--brand)');
-  const duration = durationLabel(lesson.start, lesson.end);
-  const details = [lesson.room, lesson.teacher, lesson.teachingGroup].filter(Boolean).join(' · ');
-
-  return (
-    <div
-      className={cn(
-        'flex gap-3 rounded-lg px-2.5 py-2 transition-colors',
-        state === 'now' ? 'bg-brand-dim ring-brand/25 ring-1 ring-inset' : 'hover:bg-overlay',
-        state === 'past' && 'opacity-50'
-      )}
-    >
-      <span className="w-1 shrink-0 self-stretch rounded-full" style={{ background: accent }} />
-      <div className="min-w-0 flex-1">
-        <div className="flex items-center justify-between gap-2">
-          <p className="truncate text-sm font-medium">{lesson.name}</p>
-          {state === 'now' && (
-            <span className="bg-brand-soft text-brand-strong shrink-0 rounded-full px-1.5 py-0.5 text-[9px] font-medium">
-              Now
-            </span>
-          )}
-        </div>
-        <p className="text-muted-foreground text-xs tabular-nums">
-          {lesson.start}–{lesson.end}
-          {duration && <span className="opacity-60"> · {duration}</span>}
-        </p>
-        {details && <p className="text-muted-foreground mt-0.5 truncate text-xs">{details}</p>}
-      </div>
-    </div>
-  );
-}
-
-function Timetable({
-  days,
-  nowMinutes,
-  showNow,
-  stateOf,
-}: {
-  days: WeekDay[];
-  nowMinutes: number;
-  showNow: boolean;
-  stateOf: (l: Lesson) => LessonState;
-}) {
-  const laid = useMemo(
-    () => days.map((day) => ({ day, items: layoutLessons(day.lessons) })),
-    [days]
-  );
-  const range = useMemo(() => getTimeRange(days.flatMap((d) => d.lessons)), [days]);
-
-  const height = (range.end - range.start) * PX_PER_MIN;
-  const hours: number[] = [];
-  for (let m = range.start; m <= range.end; m += 60) hours.push(m);
-
-  return (
-    <div className="card-base overflow-x-auto">
-      <div className="min-w-200 p-3">
-        <div className="grid grid-cols-[3rem_repeat(5,minmax(0,1fr))]">
-          <div />
-          {days.map((d) => (
-            <div
-              key={d.key}
-              className={cn(
-                'pb-2 text-center text-sm',
-                d.isToday ? 'text-brand-strong font-semibold' : 'font-medium'
-              )}
-            >
-              {d.short}{' '}
-              <span className="text-muted-foreground text-xs font-normal">{d.dayNumber}</span>
-            </div>
-          ))}
-
-          <div className="relative" style={{ height }}>
-            {hours.map((m) => (
-              <span
-                key={m}
-                className="text-muted-foreground absolute right-2 -translate-y-1/2 text-[10px] tabular-nums"
-                style={{ top: (m - range.start) * PX_PER_MIN }}
-              >
-                {formatMinutes(m)}
-              </span>
-            ))}
-          </div>
-
-          {laid.map(({ day, items }) => (
-            <div
-              key={day.key}
-              className={cn('border-border relative border-l', day.isToday && 'bg-brand-dim')}
-              style={{ height }}
-            >
-              {hours.map((m) => (
-                <div
-                  key={m}
-                  className="border-border/60 absolute inset-x-0 border-t"
-                  style={{ top: (m - range.start) * PX_PER_MIN }}
-                />
-              ))}
-
-              {items.map((it) => (
-                <TimetableBlock
-                  key={it.lesson.eventId}
-                  item={it}
-                  rangeStart={range.start}
-                  state={stateOf(it.lesson)}
-                />
-              ))}
-
-              {showNow && day.isToday && nowMinutes >= range.start && nowMinutes <= range.end && (
-                <div
-                  className="pointer-events-none absolute inset-x-0 z-10 flex items-center"
-                  style={{ top: (nowMinutes - range.start) * PX_PER_MIN }}
-                >
-                  <span className="bg-brand size-2 -translate-x-1 rounded-full" />
-                  <span className="bg-brand h-px flex-1" />
-                </div>
-              )}
-            </div>
-          ))}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function TimetableBlock({
-  item,
-  rangeStart,
-  state,
-}: {
-  item: ReturnType<typeof layoutLessons>[number];
-  rangeStart: number;
-  state: LessonState;
-}) {
-  const { lesson, lane, lanes } = item;
-  const accent = lessonAccent(lesson.eventColor, 'var(--brand)');
-  const top = (item.start - rangeStart) * PX_PER_MIN;
-  const blockHeight = Math.max((item.end - item.start) * PX_PER_MIN - 2, 18);
-  const details = [lesson.room, lesson.teacher].filter(Boolean).join(' · ');
-
-  return (
-    <div
-      title={`${lesson.name}\n${lesson.start}–${lesson.end}`}
-      className={cn(
-        'absolute overflow-hidden rounded-md px-2.5 py-1 text-xs leading-tight',
-        state === 'now' && 'ring-brand/50 ring-1',
-        state === 'past' && 'opacity-50'
-      )}
-      style={{
-        top: top + 1,
-        height: blockHeight,
-        left: `calc(${(lane / lanes) * 100}% + 2px)`,
-        width: `calc(${100 / lanes}% - 4px)`,
-        background: `color-mix(in oklch, ${accent} 18%, var(--card))`,
-        boxShadow: `inset 3px 0 0 ${accent}`,
-      }}
-    >
-      <p className="text-foreground truncate font-medium">{lesson.name}</p>
-      {blockHeight >= 40 && details && <p className="text-muted-foreground truncate">{details}</p>}
-      {blockHeight >= 58 && (
-        <p className="text-muted-foreground tabular-nums">
-          {lesson.start}–{lesson.end}
-        </p>
-      )}
-    </div>
-  );
-}
-
 function ScheduleSkeleton() {
   return (
-    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
-      {DAYS.map((d) => (
-        <div key={d} className="card-base space-y-2 p-3">
-          <div className="skeleton mb-3 h-4 w-20" />
-          {[1, 2, 3].map((i) => (
-            <div key={i} className="skeleton h-14" />
-          ))}
+    <div aria-hidden="true" className="grid gap-3 lg:grid-cols-5">
+      {Array.from({ length: 5 }, (_, i) => (
+        <div key={i} className={cn('card-base space-y-3 p-3', i !== 0 && 'hidden lg:block')}>
+          <div className="skeleton h-4 w-20" />
+          <div className="skeleton h-14" />
+          <div className="skeleton h-14" />
         </div>
       ))}
-    </div>
-  );
-}
-
-function EmptyState({
-  title,
-  description,
-  action,
-}: {
-  title: string;
-  description?: string;
-  action?: React.ReactNode;
-}) {
-  return (
-    <div className="card-base flex flex-col items-center gap-2 px-6 py-16 text-center">
-      <CalendarDays className="text-muted-foreground/50 size-8" />
-      <p className="text-sm font-medium">{title}</p>
-      {description && <p className="text-muted-foreground text-xs">{description}</p>}
-      {action && <div className="mt-2">{action}</div>}
     </div>
   );
 }

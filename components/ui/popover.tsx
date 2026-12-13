@@ -1,7 +1,8 @@
 'use client';
 
 import * as React from 'react';
-import * as PopoverPrimitive from '@radix-ui/react-popover';
+// Share the dialog's Radix focus scope and pointer-event layer for portaled content.
+import { Popover as PopoverPrimitive } from 'radix-ui';
 
 import { cn } from '@/lib/utils';
 import { menuMotionClassName, menuSurfaceClassName } from '@/components/ui/menu-styles';

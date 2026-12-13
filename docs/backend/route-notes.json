@@ -762,11 +762,82 @@
   },
   "/api/schedule": {
     "guide": "schoolsoft-data",
-    "summary": "Fetch lessons for an explicit or current server ISO week. Normalize object/array responses, drop entries without eventId/startDate, deduplicate by start/end dates, sort chronologically, and increment schedule views. There is no independent year parameter in the upstream lesson URL.",
+    "summary": "Fetch personal lessons or the lessons of the selected class for an explicit or current server ISO week. Normalize object/array responses, drop entries without eventId/startDate, deduplicate by event ID, and sort chronologically. Distinct lessons in the same time slot are preserved.",
     "examples": {
       "GET": {
-        "query": "week=44"
+        "query": "week=49&classId=171831"
       }
+    }
+  },
+  "/api/schedule/classes": {
+    "guide": "schoolsoft-data",
+    "summary": "List the schedule classes available to the signed-in SchoolSoft account. Each option has an ID, label and optional grouping value.",
+    "examples": {
+      "GET": {}
+    }
+  },
+  "/api/schedule/events": {
+    "guide": "schoolsoft-data",
+    "summary": "Read the student's ISO week, create a personal event or edit one with PUT and eventId. Include eventSeries for weekly recurrence. GET with eventId and PUT with details use private SchoolSoft+ storage. DELETE with eventId removes the SchoolSoft event before clearing its private details.",
+    "examples": {
+      "GET": {
+        "query": "year=2026&week=50"
+      },
+      "POST": {
+        "body": {
+          "name": "Study time",
+          "fromdate": "2026-11-29 19:45",
+          "todate": "2026-11-29 20:15",
+          "allday": 0,
+          "description": "<p>Review <strong>chapter 4</strong></p>"
+        }
+      },
+      "PUT": {
+        "body": {
+          "eventId": 123,
+          "details": {
+            "location": "Library",
+            "notes": "Bring textbook",
+            "tasks": [],
+            "links": []
+          }
+        }
+      },
+      "DELETE": {
+        "body": {
+          "eventId": 123
+        }
+      }
+    }
+  },
+  "/api/schedule/ical": {
+    "guide": "schoolsoft-data",
+    "summary": "Manage the signed-in student's single SchoolSoft calendar subscription. Only an explicit POST after confirmed 204 responses can create a link. Use GET with download=1 and id to download a calendar snapshot. GET and PUT with resource=settings manage included categories.",
+    "examples": {
+      "GET": {},
+      "POST": {
+        "body": {
+          "confirm": true
+        }
+      },
+      "PUT": {
+        "body": {
+          "id": 123,
+          "description": "School calendar"
+        }
+      },
+      "DELETE": {
+        "body": {
+          "id": 123
+        }
+      }
+    }
+  },
+  "/api/schedule/ps_entities": {
+    "guide": "schoolsoft-data",
+    "summary": "Fetch the signed-in student's subject-room calendar entities, including categories, dates and sanitized HTML descriptions.",
+    "examples": {
+      "GET": {}
     }
   },
   "/api/schools": {
