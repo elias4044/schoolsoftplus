@@ -47,7 +47,29 @@ await fetch('/api/grade-tracker/120', {
 
 ## Schedule, lunch, and legacy start page
 
-`GET /api/schedule?week=44` calls `/rest-api/student/calendar/lessons/week/44`. Omitting week uses the server's current ISO week; there is no year selection in this upstream URL. Arrays are used directly; objects become `Object.values`. Lessons without truthy eventId or startDate are dropped. Duplicates are removed by startDate plus endDate, even if their event IDs differ. The first duplicate wins and the result is sorted by start time. Response: `{success:true,schedule,week}`. A successful call increments schedule views.
+`GET /api/schedule?week=44` returns the student's personal lessons. Pass a `classId` from `GET /api/schedule/classes` to fetch the class timetable. If the week is omitted, the API uses the server's current ISO week. The upstream lesson URLs support week numbers only. The response is `{success:true,schedule,week}`, sorted by start time and deduplicated by event ID so parallel lessons remain visible.
+
+`GET /api/schedule/classes` returns `{success:true,classes}` with the signed-in account's available class options. Each option has a string `id`, a `label` and a nullable `groupBy`.
+
+`GET /api/schedule/events?year=2026&week=50` reads the student's ISO week from `/rest-api/student/calendar/event/year/2026/week/50`. `POST /api/schedule/events` sends a personal event to SchoolSoft with local wall times, numeric allday, sanitized HTML, an optional weekly eventSeries and userType student. Both fromdate/todate and startDate/endDate are accepted. Success returns HTTP 201 and `{success:true,event}`.
+
+`GET /api/schedule/events?eventId=123` returns the active account's private details or null. `PUT /api/schedule/events` replaces location, notes, tasks and links for that event in Firestore. Sending empty strings and arrays clears the record. These fields are never sent to SchoolSoft.
+
+For weekly repeats, send eventSeries with weekInterval, seven lowercase weekday booleans, id (empty for new series), and ISO start and end instants for local midnight in Stockholm. PUT with eventId and event fields updates the upstream event at /rest-api/student/calendar/event/{eventId}. PUT with details remains private.
+
+DELETE /api/schedule/events accepts a JSON object with eventId. It calls SchoolSoft first. A failed upstream deletion leaves private details untouched. A successful response with detailsCleared false means private cleanup failed. Do not retry the upstream deletion for that case. The editor uses preserveSeriesDay (YYYY-MM-DD) for unrecognized repeat patterns so the server can retrieve the original series from the corresponding week before editing.
+
+### Calendar export
+
+GET /api/schedule/ical returns the existing subscription or null for HTTP 204. POST with {"confirm":true} reuses a known link. Creation requires two explicit 204 reads and an atomic Firestore reservation per school and user. A timeout after POST leaves the reservation in place to prevent duplicate creation. Do not retry upstream POST requests automatically. The link is a private credential and is never stored in the reservation.
+
+PUT with id and description renames the current subscription. Use the returned URL because it can change. DELETE with id removes the current subscription and releases the reservation only after a confirmed 204. GET with download=1 and id downloads the existing link as SchoolSoft.ics without accepting a client-supplied feed URL.
+
+GET /api/schedule/ical?resource=settings returns the current settings. PUT to the same address with the settings ID and all seven booleans updates lessons, events, bookings, assignments, planning, lunch and leave/pickup.
+
+`GET /api/schedule/ps_entities` returns `{success:true,ps_entities}` with the signed-in student's subject-room calendar entries. The API sanitizes rich descriptions before display.
+
+`GET /api/dashboard?resource=assignments` uses the current school week by default. The schedule can request a different week using an inclusive range of up to seven dates with `from_date` and `to_date` in `YYYY-MM-DD` format.
 
 `GET /api/lunch?week=44` requires week, calls `/rest-api/lunchmenu/week/44`, returns `{success:true,data}`, and increments lunch fetches. Meal fields remain the upstream contract.
 

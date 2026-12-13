@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Printer, RotateCcw, X } from 'lucide-react';
 import { createPortal } from 'react-dom';
@@ -18,6 +18,9 @@ import {
 } from '@/lib/schedule-utils';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
+
+import { Reveal, ScheduleSelect } from './schedule-controls';
+import { Input } from './ui/input';
 
 type Layout = 'timetable' | 'list';
 type Paper = 'a4' | 'a3' | 'letter';
@@ -148,33 +151,30 @@ function mmToPx(mm: number) {
 }
 
 function usePrintSettings() {
-  const [settings, setSettings] = useState<PrintSettings>(DEFAULT_SETTINGS);
-  const [ready, setReady] = useState(false);
-
-  useEffect(() => {
+  const [settings, setSettings] = useState<PrintSettings>(() => {
+    if (typeof window === 'undefined') return DEFAULT_SETTINGS;
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
-        setSettings({
+        return {
           ...DEFAULT_SETTINGS,
           ...parsed,
           days:
             Array.isArray(parsed.days) && parsed.days.length === 5
               ? parsed.days
               : DEFAULT_SETTINGS.days,
-        });
+        };
       }
     } catch {}
-    setReady(true);
-  }, []);
+    return DEFAULT_SETTINGS;
+  });
 
   useEffect(() => {
-    if (!ready) return;
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
     } catch {}
-  }, [settings, ready]);
+  }, [settings]);
 
   const update = (patch: Partial<PrintSettings>) => setSettings((s) => ({ ...s, ...patch }));
   const reset = () => setSettings(DEFAULT_SETTINGS);
@@ -512,20 +512,28 @@ function Seg<T extends string>({
   onChange: (v: T) => void;
   options: { value: T; label: string }[];
 }) {
+  const indicator = useId();
   return (
     <div className="bg-surface-2 grid auto-cols-fr grid-flow-col gap-0.5 rounded-lg p-0.5">
       {options.map((o) => (
         <button
           key={o.value}
           type="button"
+          aria-pressed={value === o.value}
           onClick={() => onChange(o.value)}
           className={cn(
-            'h-8 rounded-md px-2 text-xs font-medium transition-colors',
-            value === o.value
-              ? 'bg-brand-soft text-foreground shadow-sm'
-              : 'text-muted-foreground hover:text-foreground'
+            'relative isolate h-8 rounded-md px-2 text-xs font-medium transition-colors',
+            value === o.value ? 'text-foreground' : 'text-muted-foreground hover:text-foreground'
           )}
         >
+          {value === o.value && (
+            <motion.span
+              layoutId={indicator}
+              aria-hidden
+              className="bg-brand-soft absolute inset-0 -z-10 rounded-md shadow-sm"
+              transition={{ type: 'spring', stiffness: 480, damping: 38 }}
+            />
+          )}
           {o.label}
         </button>
       ))}
@@ -562,7 +570,7 @@ function SwitchRow({
       >
         <span
           className={cn(
-            'absolute top-0.5 left-0.5 size-4 rounded-full bg-white shadow transition-transform',
+            'absolute top-0.5 left-0.5 size-4 rounded-full bg-white shadow transition-transform motion-reduce:transition-none',
             checked && 'translate-x-4'
           )}
         />
@@ -597,7 +605,8 @@ export function PrintScheduleDialog({
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape' && !e.defaultPrevented && !document.querySelector('[role=listbox]'))
+        onClose();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -754,14 +763,14 @@ export function PrintScheduleDialog({
                     checked={s.showTitle}
                     onChange={(showTitle) => update({ showTitle })}
                   />
-                  <input
+                  <Input
                     className={inputClass}
                     value={s.title}
                     onChange={(e) => update({ title: e.target.value })}
                     placeholder="Title"
                     disabled={!s.showTitle}
                   />
-                  <input
+                  <Input
                     className={inputClass}
                     value={s.subtitle}
                     onChange={(e) => update({ subtitle: e.target.value })}
@@ -779,6 +788,7 @@ export function PrintScheduleDialog({
                     {DAYS_SHORT.map((d, i) => (
                       <button
                         key={d}
+                        aria-pressed={s.days[i]}
                         type="button"
                         onClick={() =>
                           update({ days: s.days.map((v, idx) => (idx === i ? !v : v)) })
@@ -805,33 +815,29 @@ export function PrintScheduleDialog({
                       { value: 'custom', label: 'Custom' },
                     ]}
                   />
-                  {s.timeRange === 'custom' && (
+                  <Reveal show={s.timeRange === 'custom'}>
                     <div className="flex items-center gap-2">
-                      <select
-                        className={inputClass}
-                        value={s.startHour}
-                        onChange={(e) => update({ startHour: Number(e.target.value) })}
-                      >
-                        {hourOptions(0, 22).map((hr) => (
-                          <option key={hr} value={hr}>
-                            {formatMinutes(hr * 60)}
-                          </option>
-                        ))}
-                      </select>
+                      <ScheduleSelect
+                        label="Start hour"
+                        value={String(s.startHour)}
+                        onChange={(v) => update({ startHour: Number(v) })}
+                        options={hourOptions(0, 22).map((hr) => ({
+                          value: String(hr),
+                          label: formatMinutes(hr * 60),
+                        }))}
+                      />
                       <span className="text-muted-foreground text-xs">to</span>
-                      <select
-                        className={inputClass}
-                        value={s.endHour}
-                        onChange={(e) => update({ endHour: Number(e.target.value) })}
-                      >
-                        {hourOptions(1, 24).map((hr) => (
-                          <option key={hr} value={hr}>
-                            {formatMinutes(hr * 60)}
-                          </option>
-                        ))}
-                      </select>
+                      <ScheduleSelect
+                        label="End hour"
+                        value={String(s.endHour)}
+                        onChange={(v) => update({ endHour: Number(v) })}
+                        options={hourOptions(1, 24).map((hr) => ({
+                          value: String(hr),
+                          label: formatMinutes(hr * 60),
+                        }))}
+                      />
                     </div>
-                  )}
+                  </Reveal>
                 </Section>
 
                 <Section title="Appearance">

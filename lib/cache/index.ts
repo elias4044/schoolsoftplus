@@ -108,6 +108,7 @@ export function useCachedResource<T>(key: string, fetcher: (force?: boolean) => 
   const [refreshing, setRefreshing] = useState(true);
   const [error, setError] = useState(false);
   const fetcherRef = useRef(fetcher);
+  const cancelRequest = useRef<(() => void) | null>(null);
   useIsoLayoutEffect(() => {
     fetcherRef.current = fetcher;
   }, [fetcher]);
@@ -115,10 +116,17 @@ export function useCachedResource<T>(key: string, fetcher: (force?: boolean) => 
   useIsoLayoutEffect(() => {
     const cached = readCache<T>(key);
     setData(cached ? cached.data : null);
+    setRefreshing(true);
+    setError(false);
+    return () => cancelRequest.current?.();
   }, [key]);
 
   const revalidate = useCallback((force: boolean) => {
+    cancelRequest.current?.();
     let cancelled = false;
+    cancelRequest.current = () => {
+      cancelled = true;
+    };
     setRefreshing(true);
     setError(false);
     fetcherRef
@@ -134,21 +142,16 @@ export function useCachedResource<T>(key: string, fetcher: (force?: boolean) => 
       .finally(() => {
         if (!cancelled) setRefreshing(false);
       });
-    return () => {
-      cancelled = true;
-    };
   }, []);
 
   const refresh = useCallback(() => revalidate(true), [revalidate]);
   useEffect(() => {
     let cancelled = false;
-    let stop: (() => void) | undefined;
     Promise.resolve().then(() => {
-      if (!cancelled) stop = revalidate(false);
+      if (!cancelled) revalidate(false);
     });
     return () => {
       cancelled = true;
-      stop?.();
     };
   }, [key, revalidate]);
 

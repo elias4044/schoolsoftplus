@@ -8,7 +8,24 @@ import { trackAssignmentsFetch } from '@/app/api/lib/statsHelper';
 
 const base = '/rest-api/student/startpage';
 
-function assignmentRange() {
+function assignmentRange(searchParams: URLSearchParams) {
+  const from = searchParams.get('from_date');
+  const to = searchParams.get('to_date');
+  if (from !== null || to !== null) {
+    const parse = (value: string | null) => {
+      if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return NaN;
+      const time = Date.parse(`${value}T00:00:00Z`);
+      return Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === value
+        ? time
+        : NaN;
+    };
+    const days = (parse(to) - parse(from)) / 86_400_000;
+    if (!from || !to || !(days >= 0 && days <= 6)) {
+      throw new InputError('Provide a valid assignment date range of up to seven days');
+    }
+    return { from_date: from, to_date: to };
+  }
+
   const parts = new Intl.DateTimeFormat('sv-SE', {
     timeZone: 'Europe/Stockholm',
     year: 'numeric',
@@ -26,10 +43,10 @@ function assignmentRange() {
   };
 }
 
-function getPath(resource: string | null) {
+function getPath(resource: string | null, searchParams: URLSearchParams) {
   switch (resource) {
     case 'assignments':
-      return `${base}/assignments?${new URLSearchParams(assignmentRange())}`;
+      return `${base}/assignments?${new URLSearchParams(assignmentRange(searchParams))}`;
     case 'results':
       return `${base}/assessments?limit=6&onlyUnRead=false`;
     case 'bookings':
@@ -40,15 +57,16 @@ function getPath(resource: string | null) {
 }
 
 export const GET = withValidation(async function GET(req: NextRequest) {
-  const resource = req.nextUrl.searchParams.get('resource');
+  const { searchParams } = req.nextUrl;
+  const resource = searchParams.get('resource');
   const session = await requireSession(req);
   if (!session) return NextResponse.json({ error: 'Not authenticated.' }, { status: 401 });
 
-  const path = getPath(resource);
+  const path = getPath(resource, searchParams);
   try {
     const api = createSchoolsoftClient(session.school);
     const { data } = await cachedSchoolsoftGet(api, session.cookieString, path, {
-      force: req.nextUrl.searchParams.get('refresh') === '1',
+      force: searchParams.get('refresh') === '1',
     });
     if (!Array.isArray(data)) throw new Error('Invalid SchoolSoft dashboard response');
     if (resource === 'assignments') trackAssignmentsFetch();

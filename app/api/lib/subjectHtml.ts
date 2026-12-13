@@ -10,6 +10,9 @@ export function cleanSubjectHtml(value: string): string {
       'b',
       'i',
       'u',
+      's',
+      'strike',
+      'hr',
       'ul',
       'ol',
       'li',
@@ -36,7 +39,7 @@ export function cleanSubjectContent<T>(value: T): T {
   return Object.fromEntries(
     Object.entries(value).map(([key, content]) => [
       key,
-      ['description', 'content', 'text', 'teacherComment'].includes(key) &&
+      ['strippedDescription', 'description', 'content', 'text', 'teacherComment'].includes(key) &&
       typeof content === 'string'
         ? cleanSubjectHtml(content)
         : cleanSubjectContent(content),

@@ -1,6 +1,6 @@
 # Every backend route
 
-76 route files export 107 HTTP operations. This inventory counts explicit exports; framework-provided HEAD/OPTIONS behavior is not an additional authored handler.
+80 route files export 117 HTTP operations. This inventory counts explicit exports; framework-provided HEAD/OPTIONS behavior is not an additional authored handler.
 
 Each page includes a reviewed explanation, method-specific example, source fingerprint, inputs, response branches, cookie writes, and direct upstream calls. Read the linked domain guide for helper effects, ownership, data models, and failure behavior.
 
@@ -69,6 +69,10 @@ Each page includes a reviewed explanation, method-specific example, source finge
 | [`/api/referrals/set-ref`](referrals-set-ref.md)                                               | POST                     | [integrations](../integrations.md)           |
 | [`/api/referrals/validate/[code]`](referrals-validate-code.md)                                 | GET                      | [integrations](../integrations.md)           |
 | [`/api/schedule`](schedule.md)                                                                 | GET                      | [schoolsoft-data](../schoolsoft-data.md)     |
+| [`/api/schedule/classes`](schedule-classes.md)                                                  | GET                      | [schoolsoft-data](../schoolsoft-data.md)     |
+| [`/api/schedule/events`](schedule-events.md)                                                    | GET, POST, PUT, DELETE   | [schoolsoft-data](../schoolsoft-data.md)     |
+| [`/api/schedule/ical`](schedule-ical.md)                                                        | GET, POST, PUT, DELETE   | [schoolsoft-data](../schoolsoft-data.md)     |
+| [`/api/schedule/ps_entities`](schedule-ps_entities.md)                                         | GET                      | [schoolsoft-data](../schoolsoft-data.md)     |
 | [`/api/schools`](schools.md)                                                                   | GET                      | [schoolsoft-data](../schoolsoft-data.md)     |
 | [`/api/session`](session.md)                                                                   | GET                      | [authentication](../authentication.md)       |
 | [`/api/startpage`](startpage.md)                                                               | GET                      | [schoolsoft-data](../schoolsoft-data.md)     |

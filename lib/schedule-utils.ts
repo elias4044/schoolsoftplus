@@ -9,11 +9,13 @@ export interface Lesson {
   date: string;
   eventColor?: string;
   category?: string;
+  allDay?: boolean;
+  endDay?: string;
   status?: number;
 }
 
-export interface PositionedLesson {
-  lesson: Lesson;
+export interface PositionedLesson<T = Lesson> {
+  lesson: T;
   start: number;
   end: number;
   lane: number;
@@ -89,35 +91,54 @@ export function lessonAccent(hex: string | undefined, fallback: string): string 
   return hex && /^#[0-9a-f]{6}$/i.test(hex) ? hex : fallback;
 }
 
-export function mapScheduleEvent(ev: any): Lesson | null {
-  const start = timeStr(ev?.startDate ?? '');
-  const end = timeStr(ev?.endDate ?? '');
+export function mapScheduleEvent(value: unknown): Lesson | null {
+  if (!value || typeof value !== 'object') return null;
+  const ev = value as Record<string, unknown>;
+  const readString = (field: unknown) =>
+    typeof field === 'string' && field.trim() ? field : undefined;
+  const startDate = readString(ev.startDate);
+  const endDate = readString(ev.endDate);
+  const id = ev.eventId;
+  if (!startDate || !endDate || (typeof id !== 'number' && typeof id !== 'string')) return null;
+  const start = timeStr(startDate);
+  const end = timeStr(endDate);
   if (!start || !end) return null;
 
   return {
-    eventId: ev.eventId,
-    name: ev.name ?? ev.title ?? ev.subject ?? 'Lesson',
-    teacher: ev.teacher || undefined,
-    room: ev.room || undefined,
-    teachingGroup: ev.teachingGroup || undefined,
+    eventId: id,
+    name: readString(ev.name) ?? readString(ev.title) ?? readString(ev.subject) ?? 'Lesson',
+    teacher: readString(ev.teacher),
+    room: readString(ev.room),
+    teachingGroup: readString(ev.teachingGroup),
     start,
     end,
-    date: localDateKey(new Date(ev.startDate)),
-    eventColor: ev.eventColor || undefined,
-    category: ev.category,
-    status: ev.status,
+    date: localDateKey(new Date(startDate)),
+    endDay: localDateKey(new Date(endDate)),
+    eventColor: readString(ev.eventColor),
+    category: readString(ev.category),
+    allDay: ev.allDay === true,
+    status: typeof ev.status === 'number' ? ev.status : undefined,
   };
 }
 
-export function layoutLessons(lessons: Lesson[]): PositionedLesson[] {
-  const items: PositionedLesson[] = lessons
+export function layoutLessons<T extends Pick<Lesson, 'start' | 'end'>>(
+  lessons: T[],
+  minimumDuration = 1
+): PositionedLesson<T>[] {
+  const items: PositionedLesson<T>[] = lessons
     .map((lesson) => {
       const start = toMinutes(lesson.start);
-      return { lesson, start, end: Math.max(toMinutes(lesson.end), start + 1), lane: 0, lanes: 1 };
+      return {
+        lesson,
+        start,
+        end: Math.max(toMinutes(lesson.end), start + minimumDuration),
+        lane: 0,
+        lanes: 1,
+      };
     })
     .sort((a, b) => a.start - b.start || a.end - b.end);
 
-  let cluster: PositionedLesson[] = [];
+  let cluster: PositionedLesson<T>[] = [];
   let laneEnds: number[] = [];
   let clusterEnd = -1;
 
@@ -148,11 +169,11 @@ export function layoutLessons(lessons: Lesson[]): PositionedLesson[] {
   return items;
 }
 
-export function getTimeRange(lessons: Lesson[]) {
+export function getTimeRange(lessons: Pick<Lesson, 'start' | 'end'>[], minimumDuration = 0) {
   if (lessons.length === 0) return { start: 8 * 60, end: 16 * 60 };
 
   const starts = lessons.map((l) => toMinutes(l.start));
-  const ends = lessons.map((l) => toMinutes(l.end));
+  const ends = lessons.map((l, i) => Math.max(toMinutes(l.end), starts[i] + minimumDuration));
   const start = Math.floor(Math.min(...starts) / 60) * 60;
   let end = Math.ceil(Math.max(...ends) / 60) * 60;
   if (end - start < 120) end = start + 120;

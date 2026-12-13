@@ -134,7 +134,7 @@ function createStore(initial = {}, { failCommit, retry = false } = {}) {
     },
   };
   const load = createLoader({ './firebaseAdmin': { db, getDb: () => db } });
-  return { data, commits, load };
+  return { data, commits, load, db };
 }
 
 test('returning accounts migrate independently while shared IDs, messages, and offline peers survive', async () => {
@@ -258,7 +258,7 @@ test('completed migration uses one alias read and caches only the matching accou
     }),
     runTransaction: async () => assert.fail('completed account opened a transaction'),
   };
-  const { ensureAccountMigration } = createLoader({ './firebaseAdmin': { db } })(
+  const { ensureAccountMigration } = createLoader({ './firebaseAdmin': { db, getDb: () => db } })(
     'app/api/lib/accountMigration.ts'
   );
   await Promise.all([ensureAccountMigration(identity), ensureAccountMigration(identity)]);
@@ -903,7 +903,7 @@ test('passkey challenges cannot be consumed twice', async () => {
       return result;
     },
   };
-  const api = createLoader({ './firebaseAdmin': { db } })('app/api/lib/passkeyDb.ts');
+  const api = createLoader({ './firebaseAdmin': { db, getDb: () => db } })('app/api/lib/passkeyDb.ts');
   assert.ok(await api.consumeChallenge('challenge'));
   assert.equal(await api.consumeChallenge('challenge'), null);
 });
@@ -1116,4 +1116,435 @@ test('AuthV2 allows configured and local origins but ignores unknown production 
     NODE_ENV: 'development', NEXT_PUBLIC_APP_URL: 'https://ssp.elias4044.com',
   })('app/api/auth/v2/origin.ts');
   assert.equal(development.authV2Origin(new NextRequest('http://localhost:3000/a')), 'http://localhost:3000');
+});
+
+test('calendar events use the ISO week endpoint and student creation payload', async () => {
+  const calls = [];
+  const event = {
+    eventId: 355874,
+    name: '404412',
+    startDate: '2026-12-07T16:30',
+    endDate: '2026-12-07T17:00',
+    category: 'privateEvent',
+    allDay: false,
+  };
+  const school = {
+    ...event,
+    eventId: 198426,
+    allDay: true,
+    category: 'schoolCalendarEvent',
+    startDate: '2026-08-05T16:21',
+    endDate: '2027-08-11T16:21',
+    description: '<p><a href="https://example.org">Calendar</a></p><script>bad()</script>',
+  };
+  const session = { userId: '123', school: 'engelska', sessionData: { organization: { id: 42 } } };
+  const { db } = createStore();
+  const load = createLoader({
+    './schoolsoft': { getRequestSession: () => undefined },
+    '@/app/api/lib/firebaseAdmin': { getDb: () => db },
+    '@/app/api/lib/schoolsoft': {
+      requireSession: async () => session,
+      createSchoolsoftClient: () => ({
+        get: async (url) => {
+          calls.push({ url });
+          return { data: [event, school] };
+        },
+        post: async (url, body) => {
+          calls.push({ url, body });
+          return { data: event };
+        },
+      }),
+    },
+  });
+  const route = load('app/api/schedule/events/route.ts');
+  const endpoint = 'http://localhost/api/schedule/events';
+  const get = async (query) => (await route.GET(new NextRequest(endpoint + query))).json();
+  const send = (method, body) =>
+    route[method](
+      new NextRequest(endpoint, {
+        method,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      })
+    );
+  const result = await get('?year=2026&week=50');
+  assert.equal(calls[0].url, '/rest-api/student/calendar/event/year/2026/week/50');
+  const { schoolCalendarItem } = load('lib/schedule-calendar.ts');
+  assert.equal(schoolCalendarItem(result.events[0], 'event').start, '16:30');
+  assert.equal(schoolCalendarItem(result.events[1], 'event').schoolAnnouncement, true);
+  assert.match(result.events[1].description, /Calendar/);
+  assert.doesNotMatch(result.events[1].description, /script/);
+  const description =
+    '<p><b>Study</b><em><s><u>today</u></s></em></p><hr><ol><li>Task</li></ol><a href="javascript:bad()">Link</a>';
+  assert.equal((await send('POST', { ...event, description, notes: 'secret' })).status, 201);
+  const { url, body } = calls[1];
+  assert.equal(url, '/rest-api/student/calendar/event');
+  assert.equal(body.fromdate, '2026-12-07 16:30');
+  assert.equal(body.todate, '2026-12-07 17:00');
+  assert.equal(body.allday, 0);
+  assert.equal(body.userType, 'student');
+  assert.equal(body.eventSeries.weekInterval, 0);
+  assert.ok(body.description.includes('<strong>Study</strong><em><s><u>today'));
+  assert.doesNotMatch(JSON.stringify(body), /secret|javascript/);
+  assert.equal((await send('POST', { ...event, endDate: event.startDate })).status, 400);
+  const details = {
+    location: '314',
+    notes: 'private',
+    tasks: [{ text: 'Read', done: false }],
+    links: [{ label: 'Math', href: '/subjects/123/456' }],
+  };
+  const put = (value) => send('PUT', { eventId: event.eventId, details: value });
+  assert.equal((await put(details)).status, 200);
+  assert.deepEqual((await get('?eventId=355874')).details, details);
+  session.userId = '456';
+  assert.equal((await get('?eventId=355874')).details, null);
+  session.userId = '123';
+  assert.equal(
+    (await put({ ...details, links: [{ label: 'Bad', href: 'javascript:bad()' }] })).status,
+    400
+  );
+  await put({ location: '', notes: '', tasks: [], links: [] });
+  assert.equal((await get('?eventId=355874')).details, null);
+  assert.equal(calls.length, 2);
+});
+
+test('calendar fetch uses the ISO week year for a Monday in late December', async () => {
+  let params;
+  const load = createLoader({
+    '@/lib/cache': { fetchCached: (_key, _ttl, run) => run() },
+    '@/lib/api-client': {
+      apiFetch: async (_url, options) => {
+        params = options.params;
+        return { events: [] };
+      },
+    },
+  });
+  const { fetchCalendarResource } = load('lib/cache/schedule.ts');
+  await fetchCalendarResource('events', { monday: '2025-12-29', sunday: '2026-01-04', week: 1 });
+  assert.equal(params.year, 2026);
+  assert.equal(params.week, 1);
+});
+
+function calendarApi(resource, api, db) {
+  const load = createLoader({
+    './schoolsoft': { getRequestSession: () => null },
+    '@/app/api/lib/firebaseAdmin': { getDb: () => db },
+    '@/app/api/lib/schoolsoft': {
+      requireSession: async () => ({
+        school: 'engelska', userId: '123', cookieString: 'session', sessionData: {},
+      }),
+      createSchoolsoftClient: () => api,
+    },
+  });
+  const route = load('app/api/schedule/' + resource + '/route.ts');
+  return (method, body, query = '') =>
+    route[method](
+      new NextRequest('http://localhost/api/schedule/' + resource + query, {
+        method,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      })
+    );
+}
+
+test('repeating events preserve Stockholm dates, selected days and series IDs on edit', async () => {
+  const { schoolMidnight, schoolDay } = createLoader()('lib/event-series.ts');
+  assert.equal(schoolMidnight('2026-12-12'), '2026-12-11T23:00:00.000Z');
+  assert.equal(schoolMidnight('2026-06-12'), '2026-06-11T22:00:00.000Z');
+  assert.equal(schoolDay(schoolMidnight('2027-03-28')), '2027-03-28');
+  const series = {
+    id: '',
+    weekInterval: 1,
+    monday: false,
+    tuesday: false,
+    wednesday: true,
+    thursday: true,
+    friday: false,
+    saturday: true,
+    sunday: false,
+    start: schoolMidnight('2026-12-12'),
+    end: schoolMidnight('2027-03-12'),
+  };
+  const body = {
+    name: 'Study',
+    fromdate: '2026-12-12 22:00',
+    todate: '2026-12-12 22:30',
+    allday: 0,
+    eventSeries: series,
+  };
+  const calls = [];
+  const send = calendarApi('events', {
+    post: async (path, data) => {
+      calls.push({ path, data });
+      return { data: { eventId: 123 } };
+    },
+    put: async (path, data) => {
+      calls.push({ path, data });
+      return { data: '' };
+    },
+  });
+  assert.equal((await send('POST', body)).status, 201);
+  assert.deepEqual(structuredClone(calls[0].data.eventSeries), series);
+  assert.equal(
+    (await send('PUT', { ...body, eventId: 123, eventSeries: { ...series, id: 456 } })).status,
+    200
+  );
+  assert.equal(calls[1].path, '/rest-api/student/calendar/event/123');
+  assert.equal(calls[1].data.eventSeries.id, 456);
+  assert.equal(
+    (
+      await send('POST', {
+        ...body,
+        eventSeries: { ...series, wednesday: false, thursday: false, saturday: false },
+      })
+    ).status,
+    400
+  );
+  assert.equal(calls.length, 2);
+});
+
+function guardStore() {
+  let reserved = false;
+  const doc = {
+    async create() {
+      if (reserved) throw new Error('Already exists');
+      reserved = true;
+      return { writeTime: 1 };
+    },
+    async get() {
+      return { updateTime: reserved ? 1 : null };
+    },
+    async delete() {
+      reserved = false;
+    },
+  };
+  return { collection: () => ({ doc: () => doc }) };
+}
+test('calendar link creation fails closed on errors, malformed replies and ambiguous POST results', async () => {
+  let posts = 0;
+  let reply;
+  const send = calendarApi(
+    'ical',
+    {
+      get: async () => {
+        if (!reply) throw new Error('500');
+        return reply;
+      },
+      post: async () => {
+        posts++;
+        throw new Error('timeout');
+      },
+    },
+    guardStore()
+  );
+  for (reply of [
+    undefined,
+    { status: 200, data: null },
+    { status: 200, data: [] },
+    { status: 200, data: { id: 123, url: 'https://example.org' } },
+  ]) {
+    assert.equal((await send('POST', { confirm: true })).status, 502);
+  }
+  assert.equal(posts, 0);
+  reply = { status: 204 };
+  assert.equal((await send('POST', { confirm: true })).status, 502);
+  assert.equal((await send('POST', { confirm: true })).status, 409);
+  assert.equal(posts, 1);
+});
+test('calendar subscription uses a single upstream POST across concurrent requests, downloads and renames', async () => {
+  let link = null,
+    posts = 0;
+  const root = '/rest-api/student/ical/subscription';
+  const send = calendarApi(
+    'ical',
+    {
+      get: async (path) => {
+        if (path === '/rest-api/ical-feed/student/token')
+          return { data: 'BEGIN:VCALENDAR\r\nEND:VCALENDAR' };
+        assert.equal(path, root);
+        return link ? { status: 200, data: link } : { status: 204 };
+      },
+      post: async (path) => {
+        assert.equal(path, root);
+        posts++;
+        link = {
+          id: 125,
+          description: 'School',
+          url: 'https://sms.schoolsoft.se/engelska/rest-api/ical-feed/student/token',
+        };
+        return { data: '125' };
+      },
+      put: async (path, data) => {
+        assert.equal(path, root + '/125');
+        link = data;
+        return { data };
+      },
+      delete: async (path) => {
+        assert.equal(path, root + '/125');
+        link = null;
+      },
+    },
+    guardStore()
+  );
+  const create = () => send('POST', { confirm: true });
+  const requests = await Promise.all([create(), create(), create()]);
+  assert.equal(requests.filter((r) => r.status === 201).length, 1);
+  assert.equal((await create()).status, 200);
+  assert.equal(
+    (await send('PUT', { id: 125, description: 'Updated', url: 'https://example.org' })).status,
+    200
+  );
+  assert.equal(link.description, 'Updated');
+  const file = await send('GET', undefined, '?download=1&id=125');
+  assert.match(file.headers.get('Content-Disposition'), /SchoolSoft.ics/);
+  assert.equal(await file.text(), 'BEGIN:VCALENDAR\r\nEND:VCALENDAR');
+  assert.equal((await send('DELETE', { id: 126 })).status, 409);
+  assert.equal((await send('DELETE', { id: 125 })).status, 200);
+  assert.equal(link, null);
+  assert.equal(posts, 1);
+});
+test('calendar settings require the account settings ID and all seven choices', async () => {
+  const prefs = {
+    id: 2010,
+    fetchLessons: true,
+    fetchCalendarEvents: true,
+    fetchTimeBookings: true,
+    fetchAssignments: false,
+    fetchPlannings: true,
+    fetchLunchMenu: true,
+    fetchLeavePickup: false,
+  };
+  const send = calendarApi('ical', {
+    get: async () => ({ data: prefs }),
+    put: async (path, data) => {
+      assert.equal(path, '/rest-api/student/ical/settings/2010');
+      return { data };
+    },
+  });
+  const update = (body) => send('PUT', body, '?resource=settings');
+  assert.equal((await update({ ...prefs, id: 2 })).status, 409);
+  assert.equal((await update({ id: 2010 })).status, 400);
+  assert.deepEqual((await (await update(prefs)).json()).settings, prefs);
+});
+
+test('personal calendar ignores stale lesson copies and keeps each actual series occurrence', () => {
+  const { schoolCalendarItem, mergeScheduleItems, weekendItemCount, buildCalendarDay } =
+    createLoader()('lib/schedule-calendar.ts');
+  const monday = '2026-12-07';
+  const lesson = {
+    eventId: 1,
+    category: 'lesson',
+    name: 'Math',
+    date: monday,
+    start: '10:00',
+    end: '11:00',
+  };
+  const stale = { ...lesson, eventId: 2, category: 'privateEvent', name: 'Removed' };
+  const rows = mergeScheduleItems([lesson, stale], true, [], null, null);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].title, 'Math');
+  const event = {
+    eventId: 2,
+    category: 'privateEvent',
+    editable: true,
+    name: 'Study',
+    startDate: '2026-12-12T10:00',
+    endDate: '2026-12-12T10:30',
+  };
+  const sat = schoolCalendarItem(event, 'event');
+  const sun = schoolCalendarItem(
+    { ...event, startDate: '2026-12-13T10:00', endDate: '2026-12-13T10:30' },
+    'event'
+  );
+  const notice = schoolCalendarItem(
+    {
+      ...event,
+      eventId: 3,
+      editable: false,
+      category: 'schoolCalendarEvent',
+      startDate: '2026-01-01',
+      endDate: '2027-01-01',
+      allDay: true,
+    },
+    'event'
+  );
+  assert.equal(weekendItemCount([notice], monday), 0);
+  const items = mergeScheduleItems([lesson, stale], true, [sat, sun, notice], [], []);
+  assert.equal(weekendItemCount(items, monday), 2);
+  assert.equal(buildCalendarDay(items, monday).slots[0].items.length, 1);
+  assert.equal(buildCalendarDay(items, sat.startDay).slots[0].items[0].editable, true);
+  assert.equal(weekendItemCount(items, '2026-12-14'), 0);
+  assert.equal(weekendItemCount([{ ...sat, endDay: sun.endDay }], monday), 1);
+});
+
+test('editability follows SchoolSoft even with a nonstandard category or series', async () => {
+  const { schoolCalendarItem } = createLoader()('lib/schedule-calendar.ts');
+  const row = {
+    eventId: 123,
+    name: 'Study',
+    editable: true,
+    startDate: '2026-12-12T10:00',
+    endDate: '2026-12-12T10:30',
+    eventSeries: { id: 42 },
+  };
+  const item = schoolCalendarItem(row, 'event');
+  assert.equal(item.editable, true);
+  assert.equal(item.preserveSeries, true);
+  assert.equal(
+    schoolCalendarItem({ ...row, category: 'privateEvent', editable: false }, 'event').editable,
+    false
+  );
+  assert.equal(
+    schoolCalendarItem({ ...row, eventSeries: null, editable: '1' }, 'event').editable,
+    true
+  );
+  let saved;
+  const send = calendarApi('events', {
+    get: async (path) => {
+      assert.equal(path, '/rest-api/student/calendar/event/year/2026/week/50');
+      return { data: [row] };
+    },
+    put: async (path, payload) => {
+      saved = payload;
+      return { data: '' };
+    },
+  });
+  const result = await send('PUT', {
+    ...row,
+    name: 'Edited',
+    eventSeries: undefined,
+    preserveSeriesDay: item.startDay,
+  });
+  assert.equal(result.status, 200);
+  assert.equal(saved.eventSeries.id, 42);
+  assert.equal(saved.name, 'Edited');
+});
+
+test('deletion removes private details only after the SchoolSoft delete succeeds', async () => {
+  const { db } = createStore();
+  let accepted = false;
+  const calls = [];
+  const send = calendarApi(
+    'events',
+    {
+      delete: async (path) => {
+        calls.push(path);
+        return { data: accepted ? '' : false };
+      },
+    },
+    db
+  );
+  const details = { location: '', notes: 'keep this', links: [], tasks: [] };
+  const read = async () => (await (await send('GET', undefined, '?eventId=123')).json()).details;
+  assert.equal((await send('PUT', { eventId: 123, details })).status, 200);
+  assert.equal((await send('DELETE', { eventId: '../1' })).status, 400);
+  assert.equal(calls.length, 0);
+  assert.equal((await send('DELETE', { eventId: 123 })).status, 502);
+  assert.deepEqual(await read(), details);
+  accepted = true;
+  const response = await send('DELETE', { eventId: 123 });
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).detailsCleared, true);
+  assert.equal(await read(), null);
+  assert.equal(calls[1], '/rest-api/student/calendar/event/123');
 });
