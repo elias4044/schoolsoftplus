@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { Comfortaa } from 'next/font/google';
 import { useRouter } from 'next/navigation';
+import Link from 'next/link';
 import { motion } from 'framer-motion';
 import { Bot, Menu, Search } from 'lucide-react';
 
@@ -34,7 +35,6 @@ function LoadingScreen() {
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.4 }}
       >
-        {/* Brand name */}
         <motion.p
           className={'text-gradient text-xl font-bold tracking-tight ' + comfortaa.className}
           initial={{ opacity: 0 }}
@@ -44,7 +44,6 @@ function LoadingScreen() {
           Schoolsoft+
         </motion.p>
 
-        {/* Loading dots */}
         <div className="flex items-center gap-1.5">
           {[0, 1, 2].map((i) => (
             <motion.div
@@ -90,10 +89,14 @@ function MobileHeader({
         <Menu className="h-5 w-5" />
       </button>
 
-      <span className={'relative min-w-0 text-sm font-bold tracking-tight ' + comfortaa.className}>
-        <span className="block truncate">Schoolsoft+</span>
-        <SantaHat />
-      </span>
+      <Link href={'/dashboard'}>
+        <span
+          className={'relative min-w-0 text-sm font-bold tracking-tight ' + comfortaa.className}
+        >
+          <span className="block truncate">Schoolsoft+</span>
+          <SantaHat className="left-18 mb-2" />
+        </span>
+      </Link>
 
       <div className="flex items-center gap-1">
         <button
@@ -104,15 +107,7 @@ function MobileHeader({
           <Search className="h-5 w-5" />
         </button>
 
-        <NotificationBell />
         <AccountSwitcher compact />
-        <button
-          onClick={onAiOpen}
-          className={menuIconButtonClassName}
-          aria-label="Open AI Assistant"
-        >
-          <Bot className="h-5 w-5" />
-        </button>
       </div>
     </header>
   );

@@ -48,3 +48,6 @@ skills-lock.json
 .vinext/
 .cloudflare/
 .dev.vars*
+
+# Local agent guidance
+/.agents/

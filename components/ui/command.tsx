@@ -47,7 +47,7 @@ const CommandDialog = ({ children, containerClassName, ...props }: CommandDialog
         >
           <DialogPrimitive.Title className="sr-only">Quick jump</DialogPrimitive.Title>
           <DialogPrimitive.Description className="sr-only">
-            Search pages, actions, and appearance settings.
+            Search pages, subjects, actions, and appearance settings.
           </DialogPrimitive.Description>
           <DialogPrimitive.Close
             aria-label="Close quick jump"

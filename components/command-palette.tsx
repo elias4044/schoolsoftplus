@@ -38,6 +38,13 @@ import {
 } from 'lucide-react';
 
 import { useAuth } from '@/lib/auth-context';
+import { readCache, useCachedResource } from '@/lib/cache';
+import {
+  fetchSubjectDirectory,
+  fetchSubjects,
+  SUBJECTS_KEY,
+  type Subject,
+} from '@/lib/cache/subjects';
 import { useCommandActions } from '@/lib/command-actions';
 import { useNotificationCenter } from '@/lib/notification-context';
 import { THEMES, useAppTheme, type AccentColor } from '@/lib/theme-context';
@@ -54,9 +61,9 @@ import {
 
 export const COMMAND_PALETTE_EVENT = 'ssp:open-command-palette';
 
-export function triggerCommandPalette() {
+export function triggerCommandPalette(view: 'main' | 'subjects' = 'main') {
   if (typeof window !== 'undefined') {
-    window.dispatchEvent(new CustomEvent(COMMAND_PALETTE_EVENT));
+    window.dispatchEvent(new CustomEvent(COMMAND_PALETTE_EVENT, { detail: view }));
   }
 }
 
@@ -77,10 +84,83 @@ const ACCENT_OPTIONS: { id: AccentColor; label: string; color: string }[] = [
   { id: 'pink', label: 'Pink', color: '#ec4899' },
 ];
 
+function SubjectCommands({
+  browse,
+  search,
+  onSelect,
+}: {
+  browse: boolean;
+  search: string;
+  onSelect: (id: Subject['id']) => void;
+}) {
+  const { data, loading, error, refresh } = useCachedResource(SUBJECTS_KEY, fetchSubjects);
+  // Only browsing subjects should trigger the more expensive teacher lookup.
+  const { data: directory } = useCachedResource(
+    'subjects:directory',
+    browse
+      ? fetchSubjectDirectory
+      : async () => readCache<Subject[]>('subjects:directory')?.data ?? []
+  );
+  if (!browse && !search.trim()) return null;
+  if (loading)
+    return browse ? (
+      <p role="status" className="p-4 text-sm">
+        Loading subjects…
+      </p>
+    ) : null;
+  if (error && !data)
+    return browse ? (
+      <button className="min-h-11 px-4 text-sm" onClick={refresh}>
+        Retry loading subjects
+      </button>
+    ) : null;
+  const teachers = new Map(directory?.map((s) => [String(s.id), s.teachers]));
+  return (
+    <>
+      {browse && <CommandEmpty>No matching subjects.</CommandEmpty>}
+      <CommandGroup heading="Subjects">
+        {[...(data ?? [])]
+          .sort((a, b) => a.subject.localeCompare(b.subject, 'sv'))
+          .map((s) => {
+            const names = (teachers.get(String(s.id)) ?? s.teachers ?? [])
+              .map((t) => [t.firstName, t.lastName].join(' '))
+              .join(', ');
+            const folded = (s.subject + ' ' + names).normalize('NFD').replace(/\p{M}/gu, '');
+            // cmdk registers keywords on mount. Re-index when teacher details arrive.
+            return (
+              <CommandItem
+                key={JSON.stringify([s.id, names])}
+                value={s.subject + ' ' + s.id}
+                keywords={[names, folded]}
+                onSelect={() => onSelect(s.id)}
+              >
+                <span
+                  aria-hidden
+                  className="bg-brand mx-1 size-2.5 shrink-0 rounded-full"
+                  style={{ backgroundColor: s.color }}
+                />
+                <span className="min-w-0 flex-1 font-medium wrap-anywhere">
+                  {s.subject}
+                  {names && (
+                    <span className="text-muted-foreground block truncate text-xs font-normal">
+                      {names}
+                    </span>
+                  )}
+                </span>
+                <ChevronRight className="text-muted-foreground" />
+              </CommandItem>
+            );
+          })}
+      </CommandGroup>
+    </>
+  );
+}
+
 export function CommandPalette({ onAiOpen, onChangelogOpen }: CommandPaletteProps) {
   const [open, setIsOpen] = React.useState(false);
   const [search, setSearch] = React.useState('');
-  const [subView, setSubView] = React.useState<'main' | 'themes' | 'accents'>('main');
+  const [subView, setSubView] = React.useState<'main' | 'themes' | 'accents' | 'subjects'>('main');
+  const inputRef = React.useRef<HTMLInputElement>(null);
   const router = useRouter();
   const { session, logout } = useAuth();
   const { theme, accent, setTheme, setAccent } = useAppTheme();
@@ -123,7 +203,10 @@ export function CommandPalette({ onAiOpen, onChangelogOpen }: CommandPaletteProp
       }
     };
 
-    const handleCustomOpen = () => setOpen(true);
+    const handleCustomOpen = (event: Event) => {
+      setOpen(true);
+      if (event instanceof CustomEvent && event.detail === 'subjects') setSubView('subjects');
+    };
 
     window.addEventListener('keydown', handleKeyDown);
     window.addEventListener(COMMAND_PALETTE_EVENT, handleCustomOpen);
@@ -169,6 +252,7 @@ export function CommandPalette({ onAiOpen, onChangelogOpen }: CommandPaletteProp
             onClick={() => {
               setSubView('main');
               setSearch('');
+              inputRef.current?.focus();
             }}
             className="text-muted-foreground hover:bg-muted hover:text-foreground ml-2 flex min-h-11 items-center gap-1 rounded-lg px-2 py-2 text-xs font-medium transition-colors"
             title="Back to all commands"
@@ -178,6 +262,8 @@ export function CommandPalette({ onAiOpen, onChangelogOpen }: CommandPaletteProp
           </button>
         )}
         <CommandInput
+          ref={inputRef}
+          aria-label={subView === 'subjects' ? 'Search subjects or teachers' : 'Search commands'}
           value={search}
           onValueChange={setSearch}
           placeholder={
@@ -185,24 +271,36 @@ export function CommandPalette({ onAiOpen, onChangelogOpen }: CommandPaletteProp
               ? 'Search theme presets (e.g. Midnight, Ocean, Plum)...'
               : subView === 'accents'
                 ? 'Search accent colors (e.g. Violet, Sky, Emerald)...'
-                : 'Type a command or search pages, actions, themes...'
+                : subView === 'subjects'
+                  ? 'Subject or teacher'
+                  : 'Search pages, subjects and actions…'
           }
           className="pr-12"
-          wrapperClassName="flex-1"
+          wrapperClassName="min-w-0 flex-1"
         />
       </div>
 
       <CommandList>
-        <CommandEmpty>
-          <div className="flex flex-col items-center justify-center py-6 text-center">
-            <Search className="text-muted-foreground/40 mb-2 h-8 w-8 stroke-[1.5]" />
-            <p className="text-foreground text-sm font-medium">No matching results found</p>
-            <p className="text-muted-foreground mt-0.5 text-xs">
-              Try searching for &quot;Schedule&quot;, &quot;Lunch&quot;, &quot;AI&quot;, or
-              &quot;Theme&quot;
-            </p>
-          </div>
-        </CommandEmpty>
+        {subView !== 'subjects' && (
+          <CommandEmpty>
+            <div className="flex flex-col items-center justify-center py-6 text-center">
+              <Search className="text-muted-foreground/40 mb-2 h-8 w-8 stroke-[1.5]" />
+              <p className="text-foreground text-sm font-medium">No matching results found</p>
+              <p className="text-muted-foreground mt-0.5 text-xs">
+                Try searching for &quot;Schedule&quot;, &quot;Lunch&quot;, &quot;AI&quot;, or
+                &quot;Theme&quot;
+              </p>
+            </div>
+          </CommandEmpty>
+        )}
+        {open && (subView === 'main' || subView === 'subjects') && (
+          <SubjectCommands
+            key={subView}
+            browse={subView === 'subjects'}
+            search={search}
+            onSelect={(id) => runCommand(() => router.push('/subjects/' + id))}
+          />
+        )}
 
         {/*  THEMES SUBVIEW  */}
         {subView === 'themes' && (
@@ -381,6 +479,18 @@ export function CommandPalette({ onAiOpen, onChangelogOpen }: CommandPaletteProp
                   </span>
                 </div>
                 <CommandShortcut>Alt+5</CommandShortcut>
+              </CommandItem>
+              <CommandItem
+                value="switch subject browse courses teacher"
+                onSelect={() => {
+                  setSearch('');
+                  setSubView('subjects');
+                  inputRef.current?.focus();
+                }}
+              >
+                <GraduationCap className="text-muted-foreground" />
+                <span className="flex-1 font-medium">Switch subject</span>
+                <ChevronRight className="text-muted-foreground" />
               </CommandItem>
 
               <CommandItem

@@ -82,7 +82,7 @@ export function buildInsight(assignments: DetailAssignment[]): Insight {
     ok: true,
     active: open.length,
     overdue: open.filter((a) => (daysUntil(a.endDate) ?? 0) < 0).length,
-    upcoming: open.slice(0, 2).map((a) => ({
+    upcoming: open.map((a) => ({
       id: a.id,
       title: a.title,
       type: a.type,

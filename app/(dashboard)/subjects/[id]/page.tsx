@@ -12,6 +12,7 @@ import { ResultPublishedBadge } from '@/components/subjects/ResultPublishedBadge
 import { SubjectContentReveal } from '@/components/subjects/SubjectContentReveal';
 import { SubjectInsights } from '@/components/subjects/SubjectInsights';
 import { SubjectLink as Link } from '@/components/subjects/SubjectNavigation';
+import { SubjectSwitcher } from '@/components/subjects/SubjectSwitcher';
 
 export default function SubjectDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -37,8 +38,8 @@ function SubjectDetail({ id }: { id: string }) {
     );
 
   return (
-    <div className="mx-auto max-w-7xl p-4 md:p-6">
-      <div className="mb-5 flex items-center justify-between gap-4">
+    <div className="@container mx-auto max-w-[96rem] p-4 md:p-6">
+      <div className="mb-5 flex flex-wrap items-center gap-2">
         <Link
           href="/subjects"
           className="text-muted-foreground inline-flex min-h-11 items-center gap-2 text-sm"
@@ -46,12 +47,15 @@ function SubjectDetail({ id }: { id: string }) {
           <ArrowLeft className="size-4" />
           All subjects
         </Link>
+        <div className="ml-auto">
+          <SubjectSwitcher />
+        </div>
         <a className="subject-action" href={`#grade-tracker-${id}`}>
           Grade tracker
         </a>
       </div>
       <header className="mb-6 flex items-start justify-between gap-4">
-        <div>
+        <div className="min-w-0 wrap-anywhere">
           <h1 className="text-2xl font-semibold tracking-tight">
             {data?.subject.subject ?? 'Subject'}
           </h1>
@@ -106,14 +110,16 @@ function SubjectDetail({ id }: { id: string }) {
               Some subject information could not be loaded. Refresh to try again.
             </p>
           )}
-          <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_320px]">
+          <div className="grid items-start gap-6 @5xl:grid-cols-[minmax(0,1fr)_minmax(320px,30%)]">
             <div className="min-w-0 space-y-6">
               <section className="subject-panel" aria-labelledby="work-title">
                 <div className="flex flex-wrap items-center justify-between gap-3 p-5">
                   <h2 id="work-title" className="font-semibold">
                     Coursework
                   </h2>
-                  <span className="text-muted-foreground text-sm">{filtered.length} shown</span>
+                  <span role="status" className="text-muted-foreground text-sm">
+                    {filtered.length} shown
+                  </span>
                 </div>
                 <div className="flex flex-wrap gap-2 px-5 pb-4">
                   {[

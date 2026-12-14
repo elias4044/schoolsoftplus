@@ -7,6 +7,7 @@ import type { SnowfallProps } from 'react-snowfall';
 import { useWinter } from '@/lib/winter-context';
 
 import styles from './winter-effects.module.css';
+import clsx from 'clsx';
 
 const Snowfall = dynamic<SnowfallProps>(() => import('react-snowfall'), { ssr: false });
 const MOTION_QUERY = '(prefers-reduced-motion: reduce)';
@@ -77,12 +78,12 @@ export function WinterEffects() {
   );
 }
 
-export function SantaHat() {
+export function SantaHat({ className = "" }) {
   const { effects } = useWinter();
   if (!effects.santaHat) return null;
 
   return (
-    <span aria-hidden="true" className={styles.hat}>
+    <span aria-hidden="true" className={clsx(styles.hat, "right-2", className)}>
       <span className={styles.hatCap} />
       <span className={styles.hatTrim} />
       <span className={styles.hatPom} />

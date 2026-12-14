@@ -35,12 +35,14 @@ export function readCache<T>(key: string): CacheEntry<T> | null {
   }
 }
 
-export function writeCache<T>(key: string, data: T): void {
+export function writeCache<T>(key: string, data: T, preview?: (data: T) => T): void {
   const entry: CacheEntry<T> = { data, savedAt: Date.now() };
   memory.set(key, entry);
   if (typeof window === 'undefined') return;
   try {
-    localStorage.setItem(localAccountKey(PREFIX) + key, JSON.stringify(entry));
+    // A redacted preview is useful on reload but always needs revalidation.
+    const stored = preview ? { data: preview(data), savedAt: 0 } : entry;
+    localStorage.setItem(localAccountKey(PREFIX) + key, JSON.stringify(stored));
   } catch {
     /* quota exceeded or storage unavailable: memory copy still works this session */
   }
@@ -78,14 +80,15 @@ export function fetchCached<T>(
   key: string,
   maxAge: number,
   run: () => Promise<T>,
-  force = false
+  force = false,
+  preview?: (data: T) => T
 ): Promise<T> {
   const cached = readCache<T>(key);
   if (!force && cached && Date.now() - cached.savedAt < maxAge) return Promise.resolve(cached.data);
   const startedAtGeneration = generation;
   return dedupe(key, async () => {
     const data = await run();
-    if (generation === startedAtGeneration) writeCache(key, data);
+    if (generation === startedAtGeneration) writeCache(key, data, preview);
     return data;
   });
 }

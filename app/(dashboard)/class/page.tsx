@@ -1,548 +1,444 @@
 'use client';
 
-import { accountFetch } from '@/lib/browser-accounts';
-
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
+import { useMemo, useRef, useState } from 'react';
 import {
   Briefcase,
-  ChevronDown,
   Download,
   GraduationCap,
-  Loader2,
-  Mail,
-  MapPin,
-  Phone,
+  LayoutGrid,
+  List,
   RefreshCw,
   Search,
   Users,
   X,
 } from 'lucide-react';
+import { Tabs } from 'radix-ui';
 
+import { useAuth } from '@/lib/auth-context';
+import { fetchCached, useCachedResource } from '@/lib/cache';
 import { cn } from '@/lib/utils';
-import { Avatar, AvatarFallback } from '@/components/ui/avatar';
-import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import { Input } from '@/components/ui/input';
+import { SegmentedTabs } from '@/components/ui/segmented-tabs';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 
-// Types
-interface ClassStudent {
-  name: string;
-  email: string | null;
-  address: string | null;
+import { Campus } from './campus';
+import { Contact } from './contact';
+import {
+  defaults,
+  fetchDirectory,
+  filterDirectory,
+  type Criteria,
+  type Group,
+  type Tab,
+} from './directory';
+import { downloadDirectory, formats, type Format } from './export';
+
+const empty: Group[] = [];
+function preview(groups: Group[]): Group[] {
+  return groups.map((g) => ({
+    section: g.section,
+    members: g.members.map((p) =>
+      'roles' in p
+        ? {
+            name: p.name,
+            email: p.email,
+            roles: p.roles,
+            firstName: p.firstName,
+            lastName: p.lastName,
+            workphone: null,
+            contactInfo: null,
+            pictureUrl: null,
+          }
+        : { name: p.name, email: p.email, address: null }
+    ),
+  }));
 }
 
-interface StaffMember {
-  name: string;
-  lastName: string;
-  firstName: string;
-  roles: string[];
-  workphone: string | null;
-  email: string | null;
-  contactInfo: string | null;
-  pictureUrl: string | null;
-}
-
-interface StaffSection {
-  section: string;
-  members: StaffMember[];
-}
-
-type Tab = 'students' | 'staff';
-
-// helpers
-function nameInitials(name: string) {
-  return (
-    name
-      .split(' ')
-      .map((n) => n[0])
-      .join('')
-      .toUpperCase()
-      .slice(0, 2) || '?'
+function useDirectory(tab: Tab) {
+  const { session } = useAuth();
+  const key = 'directory:' + JSON.stringify([session?.school, session?.userId, tab]);
+  const { data, refreshing, error, refresh } = useCachedResource<Group[]>(key, (force) =>
+    fetchCached(key, 5 * 60_000, () => fetchDirectory(tab), force, preview)
   );
+  const groups = data ?? empty;
+  const [filters, setFilters] = useState(defaults);
+  const criteria = useMemo(
+    () =>
+      filters.section && !groups.some((g) => g.section === filters.section)
+        ? { ...filters, section: '' }
+        : filters,
+    [groups, filters]
+  );
+  const results = useMemo(() => filterDirectory(groups, criteria), [groups, criteria]);
+  return {
+    groups,
+    results,
+    loading: refreshing,
+    error,
+    refresh,
+    criteria,
+    update: (changes: Partial<Criteria>) => setFilters({ ...criteria, ...changes }),
+  };
 }
 
-function avatarGradient(name: string) {
-  // deterministic hue from name
-  let hash = 0;
-  for (const c of name) hash = (hash * 31 + c.charCodeAt(0)) & 0xffffffff;
-  const hue = Math.abs(hash) % 360;
-  return `linear-gradient(135deg, oklch(0.60 0.18 ${hue} / 60%), oklch(0.50 0.22 ${(hue + 40) % 360} / 60%))`;
-}
-
-function exportCsv(filename: string, rows: Record<string, string | null>[]) {
-  const headers = Object.keys(rows[0] ?? {});
-  const escape = (v: string | null) => `"${(v ?? '').replace(/"/g, '""')}"`;
-  const lines = [
-    headers.join(','),
-    ...rows.map((r) => headers.map((h) => escape(r[h] ?? null)).join(',')),
-  ];
-  // Prepend UTF-8 BOM (\uFEFF) so Excel and other tools correctly read characters like ö ä å instead of falling back to Windows-1252.
-  const blob = new Blob(['\uFEFF' + lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  a.click();
-  URL.revokeObjectURL(url);
-}
-
-/*  Sub-components  */
-function StudentCard({ student, index }: { student: ClassStudent; index: number }) {
+function DirectorySelect({
+  label,
+  value,
+  options,
+  onChange,
+  wide = false,
+}: {
+  label: string;
+  value: string;
+  options: [string, string][];
+  onChange: (value: string) => void;
+  wide?: boolean;
+}) {
+  // Index values allow the empty "all sections" option and arbitrary school names.
+  const index = options.findIndex(([id]) => id === value);
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 10 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ delay: index * 0.03, duration: 0.25 }}
-      className="border-border bg-card hover:border-border/80 hover:bg-card/80 group flex items-center gap-3 rounded-xl border px-4 py-3 transition-all"
-    >
-      <Avatar className="h-10 w-10 shrink-0">
-        <AvatarFallback
-          className="text-xs font-bold"
-          style={{ background: avatarGradient(student.name), color: 'oklch(0.9 0.04 278)' }}
-        >
-          {nameInitials(student.name)}
-        </AvatarFallback>
-      </Avatar>
-      <div className="min-w-0 flex-1">
-        <p className="truncate text-sm font-semibold">{student.name}</p>
-        {student.email && (
-          <a
-            href={`mailto:${student.email}`}
-            className="text-muted-foreground hover:text-primary block truncate text-[11px] transition-colors"
-            onClick={(e) => e.stopPropagation()}
-          >
-            {student.email}
-          </a>
+    <Select value={String(index)} onValueChange={(v) => onChange(options[Number(v)][0])}>
+      <SelectTrigger
+        aria-label={label}
+        className={cn(
+          'border-border-strong bg-card h-11 min-w-0 gap-1 rounded-lg px-2 text-sm [&>span]:truncate [&>svg]:shrink-0',
+          wide
+            ? 'basis-full @xl:w-auto @xl:max-w-52 @xl:basis-auto'
+            : 'flex-1 @xl:w-auto @xl:flex-none'
         )}
-      </div>
-      {student.address && (
-        <div className="text-muted-foreground hidden max-w-45 shrink-0 items-center gap-1 text-[11px] sm:flex">
-          <MapPin className="h-3 w-3 shrink-0" />
-          <span className="truncate">{student.address.split('\n')[0]}</span>
-        </div>
-      )}
-    </motion.div>
-  );
-}
-
-function StaffCard({ member, index }: { member: StaffMember; index: number }) {
-  const [expanded, setExpanded] = useState(false);
-
-  return (
-    <motion.div
-      initial={{ opacity: 0, y: 10 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ delay: index * 0.03, duration: 0.25 }}
-      className="border-border bg-card hover:border-border/80 overflow-hidden rounded-xl border transition-all"
-    >
-      <button
-        className="group flex w-full items-center gap-3 px-4 py-3 text-left"
-        onClick={() => setExpanded((e) => !e)}
       >
-        <Avatar className="h-10 w-10 shrink-0">
-          <AvatarFallback
-            className="text-xs font-bold"
-            style={{ background: avatarGradient(member.name), color: 'oklch(0.9 0.04 278)' }}
-          >
-            {nameInitials(member.name)}
-          </AvatarFallback>
-        </Avatar>
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-semibold">{member.name}</p>
-          <p className="text-muted-foreground truncate text-[11px]">
-            {member.roles.slice(0, 3).join(' · ')}
-            {member.roles.length > 3 && ` +${member.roles.length - 3}`}
-          </p>
-        </div>
-        <motion.div
-          animate={{ rotate: expanded ? 180 : 0 }}
-          transition={{ duration: 0.2 }}
-          className="text-muted-foreground shrink-0"
-        >
-          <ChevronDown className="h-4 w-4" />
-        </motion.div>
-      </button>
-
-      <AnimatePresence initial={false}>
-        {expanded && (
-          <motion.div
-            key="details"
-            initial={{ height: 0, opacity: 0 }}
-            animate={{ height: 'auto', opacity: 1 }}
-            exit={{ height: 0, opacity: 0 }}
-            transition={{ duration: 0.22, ease: 'easeInOut' }}
-            className="overflow-hidden"
-          >
-            <div className="border-border space-y-2 border-t px-4 pt-1 pb-4">
-              {/* Roles */}
-              <div className="flex flex-wrap gap-1.5 pt-1">
-                {member.roles.map((r) => (
-                  <Badge key={r} variant="secondary" className="py-0 text-[10px]">
-                    {r}
-                  </Badge>
-                ))}
-              </div>
-              <div className="space-y-1.5">
-                {member.email && (
-                  <a
-                    href={`mailto:${member.email}`}
-                    className="text-muted-foreground hover:text-primary flex items-center gap-2 text-xs transition-colors"
-                  >
-                    <Mail className="h-3.5 w-3.5 shrink-0" />
-                    {member.email}
-                  </a>
-                )}
-                {member.workphone && (
-                  <a
-                    href={`tel:${member.workphone}`}
-                    className="text-muted-foreground hover:text-primary flex items-center gap-2 text-xs transition-colors"
-                  >
-                    <Phone className="h-3.5 w-3.5 shrink-0" />
-                    {member.workphone}
-                  </a>
-                )}
-                {member.contactInfo && (
-                  <p className="text-muted-foreground flex items-center gap-2 text-xs">
-                    <Briefcase className="h-3.5 w-3.5 shrink-0" />
-                    {member.contactInfo}
-                  </p>
-                )}
-              </div>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-    </motion.div>
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent align="start">
+        {options.map(([, text], i) => (
+          <SelectItem key={i} value={String(i)} className="max-w-80 wrap-anywhere">
+            {text}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
   );
 }
 
-/*  Main page  */
+const count = (groups: Group[]) => groups.reduce((n, g) => n + g.members.length, 0);
+
 export default function ClassPage() {
   const [tab, setTab] = useState<Tab>('students');
-  const [students, setStudents] = useState<ClassStudent[]>([]);
-  const [sections, setSections] = useState<StaffSection[]>([]);
-  const [staffFlat, setStaffFlat] = useState<StaffMember[]>([]);
-  const [loadingStudents, setLoadingStudents] = useState(false);
-  const [loadingStaff, setLoadingStaff] = useState(false);
-  const [errorStudents, setErrorStudents] = useState<string | null>(null);
-  const [errorStaff, setErrorStaff] = useState<string | null>(null);
-  const [query, setQuery] = useState('');
-  const [selectedSection, setSelectedSection] = useState<string>('All');
-
-  /*  Fetch  */
-  const fetchStudents = async () => {
-    setLoadingStudents(true);
-    setErrorStudents(null);
-    try {
-      const res = await accountFetch('/api/people/class');
-      const data = await res.json();
-      if (data.success) setStudents(data.students);
-      else setErrorStudents(data.error ?? 'Failed to load students.');
-    } catch {
-      setErrorStudents('Network error.');
-    } finally {
-      setLoadingStudents(false);
-    }
+  const [compact, setCompact] = useState(false);
+  const [addresses, setAddresses] = useState(false);
+  const students = useDirectory('students');
+  const staff = useDirectory('staff');
+  const { groups, results, loading, error, refresh, criteria, update } =
+    tab === 'students' ? students : staff;
+  const { query, section, sort, contact } = criteria;
+  const search = useRef<HTMLInputElement>(null);
+  const total = count(groups);
+  const shown = count(results);
+  const filtered = !!(query.trim() || section || contact !== 'any');
+  const label = tab === 'students' ? 'Students' : 'Staff';
+  const sections = Array.from(new Set(groups.map((g) => g.section)));
+  const reset = () => {
+    update({ ...defaults, sort });
+    search.current?.focus();
   };
-
-  const fetchStaff = async () => {
-    setLoadingStaff(true);
-    setErrorStaff(null);
-    try {
-      const res = await accountFetch('/api/people/staff');
-      const data = await res.json();
-      if (data.success) {
-        setSections(data.sections);
-        setStaffFlat(data.staff);
-      } else {
-        setErrorStaff(data.error ?? 'Failed to load staff.');
-      }
-    } catch {
-      setErrorStaff('Network error.');
-    } finally {
-      setLoadingStaff(false);
-    }
-  };
-
-  useEffect(() => {
-    fetchStudents();
-    fetchStaff();
-  }, []);
-
-  /*  Filtering  */
-  const q = query.toLowerCase();
-
-  const filteredStudents = useMemo(
-    () =>
-      students.filter(
-        (s) => s.name.toLowerCase().includes(q) || (s.email ?? '').toLowerCase().includes(q)
-      ),
-    [students, q]
-  );
-
-  const filteredSections = useMemo(() => {
-    const secs =
-      selectedSection === 'All' ? sections : sections.filter((s) => s.section === selectedSection);
-    return secs
-      .map((sec) => ({
-        ...sec,
-        members: sec.members.filter(
-          (m) =>
-            m.name.toLowerCase().includes(q) ||
-            m.roles.some((r) => r.toLowerCase().includes(q)) ||
-            (m.email ?? '').toLowerCase().includes(q)
-        ),
-      }))
-      .filter((sec) => sec.members.length > 0);
-  }, [sections, selectedSection, q]);
-
-  /*  CSV export  */
-  const handleExport = () => {
-    if (tab === 'students') {
-      exportCsv(
-        'students.csv',
-        filteredStudents.map((s) => ({
-          Name: s.name,
-          Email: s.email,
-          Address: s.address?.replace(/\n/g, ', ') ?? null,
-        }))
-      );
-    } else {
-      exportCsv(
-        'staff.csv',
-        filteredSections.flatMap((sec) =>
-          sec.members.map((m) => ({
-            Section: sec.section,
-            Name: m.name,
-            Roles: m.roles.join('; '),
-            Email: m.email,
-            Phone: m.workphone,
-          }))
-        )
-      );
-    }
-  };
-
-  const loading = tab === 'students' ? loadingStudents : loadingStaff;
-  const error = tab === 'students' ? errorStudents : errorStaff;
-  const sectionNames = ['All', ...sections.map((s) => s.section)];
-
   return (
-    <div className="flex h-full flex-col">
-      {/*  Header  */}
-      <div className="shrink-0 space-y-4 px-6 pt-6 pb-4">
-        <motion.div
-          initial={{ opacity: 0, y: -10 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="flex items-start justify-between gap-4"
-        >
-          <div>
-            <h1 className="text-xl font-bold tracking-tight">Class & Staff</h1>
-            <p className="text-muted-foreground mt-0.5 text-sm">
-              {tab === 'students'
-                ? `${filteredStudents.length} student${filteredStudents.length !== 1 ? 's' : ''}`
-                : `${filteredSections.flatMap((s) => s.members).length} staff member${filteredSections.flatMap((s) => s.members).length !== 1 ? 's' : ''}`}
-            </p>
+    <Tabs.Root
+      value={tab}
+      onValueChange={(value) => setTab(value as Tab)}
+      activationMode="automatic"
+      className="h-full min-h-0 overflow-x-clip overflow-y-auto overscroll-y-contain"
+    >
+      <div className="@container mx-auto max-w-[96rem] space-y-4 p-4 md:p-6">
+        <header className="card-base bg-brand-dim relative isolate overflow-hidden p-4 @sm:p-6">
+          <Campus />
+          <div className="relative w-fit space-y-4">
+            <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight">
+              <GraduationCap className="text-brand-strong size-7" aria-hidden />
+              Class &amp; Staff
+            </h1>
+            <SegmentedTabs
+              label="Directory"
+              value={tab}
+              options={[
+                { value: 'students', label: 'Students', icon: Users },
+                { value: 'staff', label: 'Staff', icon: Briefcase },
+              ]}
+            />
           </div>
-          <div className="flex shrink-0 items-center gap-2 pr-10">
-            <button
-              onClick={() => (tab === 'students' ? fetchStudents() : fetchStaff())}
-              disabled={loading}
-              className="border-border text-muted-foreground hover:text-foreground hover:border-border/80 flex h-8 w-8 items-center justify-center rounded-lg border transition-all disabled:opacity-40"
-              title="Refresh"
-            >
-              <RefreshCw className={cn('h-3.5 w-3.5', loading && 'animate-spin')} />
-            </button>
-            <button
-              onClick={handleExport}
-              disabled={
-                loading ||
-                (tab === 'students' ? filteredStudents.length === 0 : filteredSections.length === 0)
-              }
-              className="border-border text-muted-foreground hover:text-foreground hover:border-border/80 flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs transition-all disabled:opacity-40"
-            >
-              <Download className="h-3.5 w-3.5" />
-              Export CSV
-            </button>
-          </div>
-        </motion.div>
-
-        {/* Tab switcher */}
-        <motion.div
-          initial={{ opacity: 0, y: 6 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.05 }}
-          className="border-border bg-surface-2/40 flex gap-1 rounded-xl border p-1"
+        </header>
+        <Tabs.Content
+          value={tab}
+          key={tab}
+          className="focus-visible:outline-brand-strong motion-safe:animate-in motion-safe:fade-in space-y-4 rounded-lg focus-visible:outline-2 motion-safe:duration-200"
         >
-          {(['students', 'staff'] as Tab[]).map((t) => (
-            <button
-              key={t}
-              onClick={() => {
-                setTab(t);
-                setQuery('');
-                setSelectedSection('All');
-              }}
-              className={cn(
-                'flex flex-1 items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-all',
-                tab === t
-                  ? 'bg-surface-2 text-foreground shadow-sm'
-                  : 'text-muted-foreground hover:text-foreground/80'
-              )}
-            >
-              {t === 'students' ? (
-                <Users className="h-4 w-4" />
-              ) : (
-                <GraduationCap className="h-4 w-4" />
-              )}
-              {t === 'students' ? 'Students' : 'Staff'}
-            </button>
-          ))}
-        </motion.div>
-
-        {/* Search */}
-        <motion.div
-          initial={{ opacity: 0, y: 6 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.08 }}
-          className="relative"
-        >
-          <Search className="text-muted-foreground pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2" />
-          <input
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder={tab === 'students' ? 'Search students…' : 'Search staff or roles…'}
-            className="placeholder:text-muted-foreground/40 focus:border-primary/40 focus:ring-primary/20 w-full rounded-xl border border-white/10 bg-white/5 py-2.5 pr-9 pl-10 text-sm transition-all outline-none focus:ring-1"
-          />
-          {query && (
-            <button
-              onClick={() => setQuery('')}
-              className="text-muted-foreground hover:text-foreground absolute top-1/2 right-3 -translate-y-1/2"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          )}
-        </motion.div>
-
-        {/* Staff section filter */}
-        <AnimatePresence>
-          {tab === 'staff' && sections.length > 1 && (
-            <motion.div
-              key="section-filter"
-              initial={{ opacity: 0, height: 0 }}
-              animate={{ opacity: 1, height: 'auto' }}
-              exit={{ opacity: 0, height: 0 }}
-              transition={{ duration: 0.2 }}
-              className="flex flex-wrap gap-1.5 overflow-hidden"
-            >
-              {sectionNames.map((s) => (
-                <button
-                  key={s}
-                  onClick={() => setSelectedSection(s)}
-                  className={cn(
-                    'rounded-full border px-3 py-1 text-xs transition-all',
-                    selectedSection === s
-                      ? 'border-primary/50 bg-primary/15 text-primary'
-                      : 'text-muted-foreground hover:text-foreground border-white/10 hover:border-white/20'
-                  )}
+          <div
+            role="search"
+            aria-label={'Search ' + label}
+            className="flex flex-wrap items-center gap-2"
+          >
+            <div className="relative min-w-0 basis-full @4xl:flex-1">
+              <Search
+                aria-hidden
+                className="text-muted-foreground pointer-events-none absolute top-3.5 left-3.5 size-4"
+              />
+              <Input
+                ref={search}
+                value={query}
+                onChange={(e) => update({ query: e.target.value })}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') update({ query: '' });
+                }}
+                aria-label={
+                  tab === 'students'
+                    ? 'Search students by name or email'
+                    : 'Search staff by name, role, section or email'
+                }
+                placeholder={
+                  tab === 'students' ? 'Search by name or email' : 'Search staff or roles'
+                }
+                className="bg-card border-border-strong h-11 px-10"
+              />
+              {query && (
+                <Button
+                  size="icon"
+                  aria-label="Clear search"
+                  variant="ghost"
+                  className="absolute top-0 right-0 size-11"
+                  onClick={() => {
+                    update({ query: '' });
+                    search.current?.focus();
+                  }}
                 >
-                  {s}
-                </button>
-              ))}
-            </motion.div>
-          )}
-        </AnimatePresence>
-      </div>
-
-      {/*  Content  */}
-      <div className="flex-1 overflow-y-auto px-6 pb-6">
-        <AnimatePresence mode="wait">
-          {/* Loading */}
-          {loading && (
-            <motion.div
-              key="loading"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              className="text-muted-foreground flex flex-col items-center justify-center gap-3 py-20"
-            >
-              <Loader2 className="h-7 w-7 animate-spin opacity-40" />
-              <p className="text-sm">Loading…</p>
-            </motion.div>
-          )}
-
-          {/* Error */}
-          {!loading && error && (
-            <motion.div
-              key="error"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              className="flex flex-col items-center justify-center gap-3 py-20"
-            >
-              <p className="text-destructive text-sm">{error}</p>
-              <button
-                onClick={() => (tab === 'students' ? fetchStudents() : fetchStaff())}
-                className="text-muted-foreground hover:text-foreground text-xs underline"
+                  <X />
+                </Button>
+              )}
+            </div>
+            {tab === 'staff' && sections.length > 1 && (
+              <DirectorySelect
+                wide
+                label="Staff section"
+                value={section}
+                onChange={(section) => update({ section })}
+                options={[['', 'All sections'], ...sections.map((s): [string, string] => [s, s])]}
+              />
+            )}
+            <DirectorySelect
+              label="Contact availability"
+              value={contact}
+              onChange={(value) => update({ contact: value as Criteria['contact'] })}
+              options={
+                tab === 'staff'
+                  ? [
+                      ['any', 'All contacts'],
+                      ['email', 'With email'],
+                      ['phone', 'With phone'],
+                    ]
+                  : [
+                      ['any', 'All contacts'],
+                      ['email', 'With email'],
+                    ]
+              }
+            />
+            <DirectorySelect
+              label="Sort names within sections"
+              value={sort}
+              onChange={(value) => update({ sort: value as Criteria['sort'] })}
+              options={[
+                ['source', 'School order'],
+                ['asc', 'Name A–Ö'],
+                ['desc', 'Name Ö–A'],
+              ]}
+            />
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <p
+                role="status"
+                aria-atomic="true"
+                className="text-muted-foreground text-sm tabular-nums"
               >
+                {loading ? (
+                  total ? (
+                    'Refreshing…'
+                  ) : (
+                    'Loading…'
+                  )
+                ) : error && !total ? (
+                  'Unavailable'
+                ) : (
+                  <>
+                    <strong className="text-foreground font-semibold">{shown}</strong>
+                    {filtered && ' of ' + total}{' '}
+                    {tab === 'students'
+                      ? total === 1
+                        ? 'student'
+                        : 'students'
+                      : total === 1
+                        ? 'staff entry'
+                        : 'staff entries'}
+                  </>
+                )}
+              </p>
+              {filtered && (
+                <Button onClick={reset} variant="link" className="text-brand-strong min-h-11 px-1">
+                  Clear filters
+                </Button>
+              )}
+            </div>
+            <div className="ml-auto flex items-center gap-1">
+              <Button
+                size="icon"
+                variant="ghost"
+                aria-label="Refresh directory"
+                title="Refresh directory"
+                className="size-11"
+                disabled={loading}
+                onClick={refresh}
+              >
+                <RefreshCw className={cn(loading && 'motion-safe:animate-spin')} />
+              </Button>
+              <DropdownMenu
+                onOpenChange={(open) => {
+                  if (!open) setAddresses(false);
+                }}
+              >
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    aria-label="Download visible results"
+                    title="Download visible results"
+                    className="h-11 min-w-11 px-3"
+                    disabled={!shown || loading || error}
+                  >
+                    <Download />
+                    <span className="hidden @sm:inline">Download</span>
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" aria-label="Download visible results">
+                  {tab === 'students' && (
+                    <>
+                      <DropdownMenuCheckboxItem
+                        checked={addresses}
+                        onCheckedChange={(v) => setAddresses(v === true)}
+                        onSelect={(e) => e.preventDefault()}
+                      >
+                        Include addresses
+                      </DropdownMenuCheckboxItem>
+                      <DropdownMenuSeparator />
+                    </>
+                  )}
+                  {(Object.keys(formats) as Format[]).map((format) => (
+                    <DropdownMenuItem
+                      key={format}
+                      onSelect={() =>
+                        downloadDirectory(tab, results, format, tab === 'students' && addresses)
+                      }
+                    >
+                      {formats[format][0]}
+                      <span className="text-muted-foreground ml-auto pl-4 text-xs">.{format}</span>
+                    </DropdownMenuItem>
+                  ))}
+                </DropdownMenuContent>
+              </DropdownMenu>
+              <div
+                role="group"
+                aria-label="Directory layout"
+                className="border-border bg-overlay flex rounded-xl border p-0.5"
+              >
+                {([false, true] as const).map((list) => (
+                  <button
+                    key={String(list)}
+                    aria-label={list ? 'Compact list' : 'Card grid'}
+                    title={list ? 'Compact list' : 'Card grid'}
+                    aria-pressed={compact === list}
+                    onClick={() => setCompact(list)}
+                    className="focus-visible:outline-brand-strong text-muted-foreground aria-pressed:bg-brand-soft aria-pressed:text-foreground grid size-10 place-items-center rounded-lg focus-visible:outline-2 motion-safe:transition-colors"
+                  >
+                    {list ? <List className="size-4" /> : <LayoutGrid className="size-4" />}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+          {error && (
+            <div
+              role="alert"
+              className="card-base flex flex-wrap items-center justify-between gap-2 p-4 text-sm"
+            >
+              <span>
+                {total
+                  ? 'Refresh failed. Showing previous results.'
+                  : 'Could not load ' + tab + '.'}
+              </span>
+              <Button variant="outline" onClick={refresh}>
                 Try again
-              </button>
-            </motion.div>
+              </Button>
+            </div>
           )}
-
-          {/* Students */}
-          {!loading && !error && tab === 'students' && (
-            <motion.div
-              key="students"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              className="space-y-2"
-            >
-              {filteredStudents.length === 0 ? (
-                <p className="text-muted-foreground py-16 text-center text-sm">
-                  No students found.
-                </p>
-              ) : (
-                filteredStudents.map((s, i) => (
-                  <StudentCard key={s.email ?? s.name} student={s} index={i} />
-                ))
-              )}
-            </motion.div>
-          )}
-
-          {/* Staff */}
-          {!loading && !error && tab === 'staff' && (
-            <motion.div
-              key="staff"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              className="space-y-5"
-            >
-              {filteredSections.length === 0 ? (
-                <p className="text-muted-foreground py-16 text-center text-sm">No staff found.</p>
-              ) : (
-                filteredSections.map((sec) => (
-                  <div key={sec.section}>
-                    <div className="mb-2 flex items-center gap-2">
-                      <p className="text-muted-foreground text-[11px] font-semibold tracking-widest uppercase">
-                        {sec.section}
-                      </p>
-                      <span className="text-muted-foreground/50 text-[10px]">
-                        ({sec.members.length})
+          <div aria-busy={loading} className="space-y-5">
+            {loading && !total ? (
+              <div aria-hidden className="grid gap-3 @2xl:grid-cols-2 @5xl:grid-cols-3">
+                {Array.from({ length: 6 }, (_, i) => (
+                  <div key={i} className="skeleton h-20 rounded-xl motion-reduce:animate-none" />
+                ))}
+              </div>
+            ) : !shown && !error ? (
+              <div className="card-base space-y-3 px-4 py-10 text-center text-sm">
+                <p>{filtered ? 'No matches in ' + label + '.' : 'No ' + tab + ' available.'}</p>
+                {filtered && (
+                  <Button variant="outline" onClick={reset}>
+                    Show all {tab}
+                  </Button>
+                )}
+              </div>
+            ) : (
+              results.map((g, index) => (
+                <section key={g.section + index} aria-label={g.section || label}>
+                  {g.section && (
+                    <h2 className="mb-2 text-base font-semibold wrap-anywhere">
+                      {g.section}{' '}
+                      <span className="text-muted-foreground ml-1 text-sm font-normal">
+                        {g.members.length}
                       </span>
-                    </div>
-                    <div className="space-y-2">
-                      {sec.members.map((m, i) => (
-                        <StaffCard key={m.email ?? m.name} member={m} index={i} />
-                      ))}
-                    </div>
-                  </div>
-                ))
-              )}
-            </motion.div>
-          )}
-        </AnimatePresence>
+                    </h2>
+                  )}
+                  <ul
+                    className={
+                      compact
+                        ? 'card-base divide-border relative divide-y overflow-clip'
+                        : 'grid gap-3 @2xl:grid-cols-2 @5xl:grid-cols-3 @[85rem]:grid-cols-4'
+                    }
+                  >
+                    {g.members.map((person, i) => (
+                      <Contact
+                        key={person.name + ':' + i}
+                        person={person}
+                        section={g.section}
+                        compact={compact}
+                      />
+                    ))}
+                  </ul>
+                </section>
+              ))
+            )}
+          </div>
+        </Tabs.Content>
       </div>
-    </div>
+    </Tabs.Root>
   );
 }

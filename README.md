@@ -1,5 +1,3 @@
-## **NOTE: The main server is currently down — please refer to the backup server**: [ssp.e4044.com](https://ssp.e4044.com)
-
 <div align="center">
   
   <img src="public/logo.png" alt="SchoolSoft+ Logo" width="72" height="72" />
@@ -11,8 +9,9 @@
     Built by a student. For students.
   </p>
 
+  [ssp.elias4044.com](https://ssp.elias4044.com)
+  <br>
   <p>
-    <a href="https://ssp.elias4044.com"><img src="https://img.shields.io/badge/live-ssp.elias4044.com-6366f1?style=flat-square&logo=vercel" alt="Live" /></a>
     <a href="https://developer.ssp.elias4044.com"><img src="https://img.shields.io/badge/docs-developer.ssp.elias4044.com-0ea5e9?style=flat-square&logo=readthedocs" alt="Developer Docs" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-22c55e?style=flat-square" alt="MIT License" /></a>
     <img src="https://img.shields.io/badge/Next.js-16-black?style=flat-square&logo=next.js" alt="Next.js" />
