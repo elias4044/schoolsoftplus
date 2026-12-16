@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
-import { AnimatePresence, motion, MotionConfig, useReducedMotion } from 'framer-motion';
+import { motion, MotionConfig, useReducedMotion } from 'framer-motion';
 import {
   CalendarDays,
   ChevronDown,
@@ -501,40 +501,37 @@ export default function SchedulePage() {
           value={view}
           className="focus-visible:outline-brand-strong relative rounded-lg focus-visible:outline-2"
         >
-          <AnimatePresence mode="popLayout" initial={false}>
-            <motion.div
-              key={[
-                start,
-                scheduleSource,
-                view,
-                pending && !visibleItems.length ? 'loading' : 'ready',
-              ].join(':')}
-              initial={reduced ? false : { opacity: 0, x: direction * 10, y: direction ? 0 : 4 }}
-              animate={{ opacity: 1, x: 0, y: 0 }}
-              exit={{ opacity: 0, pointerEvents: 'none' }}
-              transition={{ duration: reduced ? 0 : 0.17, ease: [0.2, 0.8, 0.2, 1] }}
-            >
-              {pending && !visibleItems.length ? (
-                <ScheduleSkeleton />
-              ) : view === 'timetable' ? (
-                <ScheduleTimetable
-                  onCreate={personal ? setEventDay : undefined}
-                  days={days}
-                  minutes={minutes}
-                  onOpen={setDetails}
-                />
-              ) : (
-                <ScheduleDays
-                  onCreate={personal ? setEventDay : undefined}
-                  days={days}
-                  selectedDay={activeDay}
-                  onSelectDay={setSelectedDay}
-                  minutes={minutes}
-                  onOpen={setDetails}
-                />
-              )}
-            </motion.div>
-          </AnimatePresence>
+          <motion.div
+            key={[
+              start,
+              scheduleSource,
+              view,
+              pending && !visibleItems.length ? 'loading' : 'ready',
+            ].join(':')}
+            initial={reduced ? false : { opacity: 0, x: direction * 10, y: direction ? 0 : 4 }}
+            animate={{ opacity: 1, x: 0, y: 0 }}
+            transition={{ duration: reduced ? 0 : 0.17, ease: [0.2, 0.8, 0.2, 1] }}
+          >
+            {pending && !visibleItems.length ? (
+              <ScheduleSkeleton />
+            ) : view === 'timetable' ? (
+              <ScheduleTimetable
+                onCreate={personal ? setEventDay : undefined}
+                days={days}
+                minutes={minutes}
+                onOpen={setDetails}
+              />
+            ) : (
+              <ScheduleDays
+                onCreate={personal ? setEventDay : undefined}
+                days={days}
+                selectedDay={activeDay}
+                onSelectDay={setSelectedDay}
+                minutes={minutes}
+                onOpen={setDetails}
+              />
+            )}
+          </motion.div>
         </Tabs.Content>
         {details.length > 0 && (
           <CalendarItemDialog

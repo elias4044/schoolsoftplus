@@ -29,7 +29,6 @@ import {
 import { SegmentedTabs } from '@/components/ui/segmented-tabs';
 
 import { downloadMenu, type Format } from './download';
-import { LunchArt } from './lunch-art';
 import styles from './lunch.module.css';
 import { menuDays, menuText, type MealFilter, type MenuDay } from './menu';
 
@@ -336,8 +335,7 @@ export default function LunchPage() {
                   'border-border rounded-2xl border p-4 @sm:p-6 @2xl:flex @2xl:min-h-[min(31cqw,310px)] @2xl:items-center @4xl:p-8'
                 )}
               >
-                <LunchArt ref={art} />
-                <div className="relative min-w-0 @2xl:w-[57%]">
+                <div className="relative min-w-0 ">
                   <header className="mb-4 flex min-h-[min(22cqw,100px)] items-center gap-1 pr-[30%] @2xl:min-h-0 @2xl:pr-0">
                     <div className="flex-1">
                       {focus.key === today && (

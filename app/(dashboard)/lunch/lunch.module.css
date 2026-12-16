@@ -3,8 +3,8 @@
   isolation: isolate;
   overflow: hidden;
   background:
-    radial-gradient(ellipse 52% 130% at 87% 68%, #f197522b, transparent),
-    linear-gradient(112deg, var(--card), color-mix(in oklch, var(--card), #ed895f 7%));
+    radial-gradient(ellipse 52% 130% at 87% 68%, var(--color-brand-dim), transparent),
+    linear-gradient(112deg, var(--card), color-mix(in oklch, var(--card), var(--color-brand-dim) 7%));
 }
 .art {
   position: absolute;
@@ -22,7 +22,7 @@
     transform: none;
   }
   .feature {
-    background: radial-gradient(ellipse 65% 140px at 90% 15%, #f197522b, transparent), var(--card);
+    background: radial-gradient(ellipse 65% 140px at 90% 15%, var(--color-brand-dim), transparent), var(--card);
   }
 }
 @media (prefers-reduced-motion: no-preference) {
