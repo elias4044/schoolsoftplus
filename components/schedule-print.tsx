@@ -11,6 +11,7 @@ import {
   durationLabel,
   formatMinutes,
   getTimeRange,
+  isCancelled,
   layoutLessons,
   lessonAccent,
   localDateKey,
@@ -377,7 +378,10 @@ function PrintSheet({
                       ...blockStyle(s.lessonStyle, accent),
                     }}
                   >
-                    <b>{it.lesson.name}</b>
+                    <b>
+                      {isCancelled(it.lesson) && 'Cancelled · '}
+                      {it.lesson.name}
+                    </b>
                     {text.time && <span>{text.time}</span>}
                     {text.details && <span>{text.details}</span>}
                   </div>
@@ -403,7 +407,10 @@ function PrintSheet({
                     className="sp-lcard"
                     style={blockStyle(s.lessonStyle, accent)}
                   >
-                    <b>{it.lesson.name}</b>
+                    <b>
+                      {isCancelled(it.lesson) && 'Cancelled · '}
+                      {it.lesson.name}
+                    </b>
                     {text.time && <span>{text.time}</span>}
                     {text.details && <span>{text.details}</span>}
                   </div>

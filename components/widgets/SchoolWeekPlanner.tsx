@@ -4,6 +4,8 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { ArrowUpRight, CalendarDays } from 'lucide-react';
 
+import { isCancelled } from '@/lib/schedule-utils';
+
 import { useDashboardSchedule } from './ScheduleWidget';
 
 const stockholm = 'Europe/Stockholm';
@@ -107,7 +109,7 @@ function DayPreview({ week, date }: { week: number; date: string }) {
   if (loading) return 'Loading lessons...';
   if (error && !data) return 'Could not load lessons. Open Schedule to retry.';
   const day = weekdayName.format(new Date(date + 'T00:00:00Z'));
-  const lessons = data?.filter((lesson) => lesson.date === date) ?? [];
+  const lessons = data?.filter((lesson) => lesson.date === date && !isCancelled(lesson)) ?? [];
   return (
     <span key={date} className="plannerPreviewText">
       <strong>{day}</strong>

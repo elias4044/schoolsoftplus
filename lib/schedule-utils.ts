@@ -12,6 +12,13 @@ export interface Lesson {
   allDay?: boolean;
   endDay?: string;
   status?: number;
+  description?: string;
+  attendance?: {
+    name: string;
+    reason?: string;
+    comment?: string;
+    absence?: number;
+  };
 }
 
 export interface PositionedLesson<T = Lesson> {
@@ -91,7 +98,31 @@ export function lessonAccent(hex: string | undefined, fallback: string): string 
   return hex && /^#[0-9a-f]{6}$/i.test(hex) ? hex : fallback;
 }
 
-export function mapScheduleEvent(value: unknown): Lesson | null {
+export function isCancelled(lesson: Lesson) {
+  return (!lesson.category || lesson.category === 'lesson') && lesson.status === 3;
+}
+
+function readAttendance(value: unknown, id: Lesson['eventId']): Lesson['attendance'] {
+  if (!value || typeof value !== 'object') return;
+  const row = value as Record<string, unknown>;
+  if (row.lessonId != null && String(row.lessonId) !== String(id)) return;
+  const clean = (field: unknown) =>
+    typeof field === 'string' ? field.trim() || undefined : undefined;
+  const name = clean(row.name);
+  if (!name) return;
+  // A deviation code can still mean Present. Keep SchoolSoft's own label.
+  return {
+    name,
+    reason: clean(row.reason),
+    comment: clean(row.comment),
+    absence:
+      typeof row.absence === 'number' && Number.isFinite(row.absence) && row.absence >= 0
+        ? row.absence
+        : undefined,
+  };
+}
+
+export function mapScheduleEvent(value: unknown, personal = true): Lesson | null {
   if (!value || typeof value !== 'object') return null;
   const ev = value as Record<string, unknown>;
   const readString = (field: unknown) =>
@@ -107,6 +138,11 @@ export function mapScheduleEvent(value: unknown): Lesson | null {
   return {
     eventId: id,
     name: readString(ev.name) ?? readString(ev.title) ?? readString(ev.subject) ?? 'Lesson',
+    description: readString(ev.description)?.trim(),
+    attendance:
+      personal && ev.status !== 3 && (!ev.category || ev.category === 'lesson')
+        ? readAttendance(ev.studentLessonStatus, id)
+        : undefined,
     teacher: readString(ev.teacher),
     room: readString(ev.room),
     teachingGroup: readString(ev.teachingGroup),

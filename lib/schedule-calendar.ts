@@ -1,5 +1,5 @@
 import { readWeeklySeries, type WeeklySeries } from './event-series';
-import { localDateKey, timeStr, type Lesson } from './schedule-utils';
+import { isCancelled, localDateKey, timeStr, type Lesson } from './schedule-utils';
 
 type CalendarKind = 'lesson' | 'event' | 'coursework' | 'assignment';
 
@@ -15,12 +15,24 @@ export interface CalendarItem {
   allDay: boolean;
   color?: string;
   detail?: string;
+  teachingGroup?: string;
+  cancelled?: boolean;
+  attendance?: Lesson['attendance'];
+  lessonDescription?: string;
   description?: string;
   href?: string;
   schoolAnnouncement?: boolean;
   editable?: boolean;
   preserveSeries?: boolean;
   series?: WeeklySeries;
+}
+
+export function scheduleStatus(item: CalendarItem) {
+  if (item.cancelled) return 'Cancelled';
+  const record = item.attendance;
+  if (!record || !['present', 'närvarande'].includes(record.name.toLowerCase()))
+    return record?.name;
+  return record.absence && record.absence > 0 ? `${record.absence} min absent` : undefined;
 }
 
 export interface TimeSlot {
@@ -72,6 +84,9 @@ export function lessonCalendarItem(lesson: Lesson): CalendarItem {
     id: `${kind}:${lesson.eventId}`,
     kind,
     title: lesson.name,
+    cancelled: isCancelled(lesson),
+    attendance: kind === 'lesson' && !isCancelled(lesson) ? lesson.attendance : undefined,
+    lessonDescription: lesson.description !== lesson.name.trim() ? lesson.description : undefined,
     label: kind === 'lesson' ? 'Lesson' : 'Event',
     startDay: lesson.date,
     endDay: lastDay(lesson.date, lesson.endDay ?? lesson.date, lesson.allDay ?? false, lesson.end),
@@ -79,7 +94,8 @@ export function lessonCalendarItem(lesson: Lesson): CalendarItem {
     end: lesson.end,
     allDay: lesson.allDay ?? false,
     color: lesson.eventColor,
-    detail: [lesson.room, lesson.teacher, lesson.teachingGroup].filter(Boolean).join(' · '),
+    teachingGroup: lesson.teachingGroup,
+    detail: [lesson.room, lesson.teacher].filter(Boolean).join(' · '),
   };
 }
 
@@ -141,10 +157,8 @@ export function schoolCalendarItem(
     end: end?.time || start.time,
     allDay,
     color: text(raw.eventColor),
-    detail: [raw.activity, raw.room, raw.teacher, raw.teachingGroup]
-      .map(text)
-      .filter(Boolean)
-      .join(' · '),
+    teachingGroup: text(raw.teachingGroup),
+    detail: [raw.activity, raw.room, raw.teacher].map(text).filter(Boolean).join(' · '),
     description: text(raw.description) || text(raw.strippedDescription),
     href,
   };
