@@ -1,6 +1,9 @@
+import { progress, schedule, type Rating } from '@/lib/flashcards';
+
 import { resolveAccountReference } from './accountRegistry';
 import { getDb } from './firebaseAdmin';
 import { normalizeUserId } from './identity';
+import { InputError } from './validation';
 
 export type DeckColor = 'violet' | 'rose' | 'amber' | 'emerald' | 'sky' | 'slate';
 
@@ -20,6 +23,7 @@ export interface FlashDeck {
 }
 
 export interface FlashCard {
+  starred: boolean;
   id: string;
   deckId: string;
   userId: string;
@@ -67,6 +71,7 @@ function docToCard(doc: FirebaseFirestore.DocumentSnapshot): FlashCard {
     id: doc.id,
     deckId: data.deckId ?? '',
     userId: data.userId ?? '',
+    starred: data.starred === true,
     front: data.front ?? '',
     back: data.back ?? '',
     hint: data.hint ?? '',
@@ -189,6 +194,7 @@ export async function updateCard(
   updates: Partial<
     Pick<
       FlashCard,
+      | 'starred'
       | 'front'
       | 'back'
       | 'hint'
@@ -199,7 +205,8 @@ export async function updateCard(
       | 'nextReview'
       | 'lastReview'
     >
-  >
+  >,
+  review?: { rating: Rating; expectedLastReview: number | null }
 ): Promise<FlashCard | null> {
   const ref = getDb().collection(CARD_COL).doc(id);
   const deckRef = getDb().collection(DECK_COL).doc(deckId);
@@ -209,13 +216,25 @@ export async function updateCard(
     if (!doc.exists || !deck.exists || docToDeck(deck).userId !== userId) return null;
     const existing = docToCard(doc);
     if (existing.userId !== userId || existing.deckId !== deckId) return null;
+    let changes = updates;
+    if (review) {
+      if (existing.lastReview !== review.expectedLastReview)
+        throw new InputError('This card was already reviewed. Close the session and refresh.', 409);
+      changes = schedule(
+        existing,
+        review.rating,
+        Math.max(Date.now(), (existing.lastReview ?? 0) + 1)
+      );
+    }
+    if (!((changes.front ?? existing.front).trim() || (changes.back ?? existing.back).trim()))
+      throw new InputError('A card needs a question or answer');
     if (
-      Object.entries(updates).every(
+      Object.entries(changes).every(
         ([key, value]) => JSON.stringify(existing[key as keyof FlashCard]) === JSON.stringify(value)
       )
     )
       return existing;
-    const patch = { ...updates, updatedAt: Date.now() };
+    const patch = { ...changes, updatedAt: Date.now() };
     transaction.update(ref, patch);
     return { ...existing, ...patch };
   });
@@ -294,6 +313,7 @@ export async function bulkCreateCards(
         deckId,
         userId,
         ...card,
+        starred: false,
         repetitions: 0,
         easeFactor: 2.5,
         interval: 1,
@@ -316,4 +336,27 @@ export async function bulkCreateCards(
     created.push(...chunk.map(({ ref, data }) => ({ id: ref.id, ...data })));
   }
   return created;
+}
+
+export async function getDeckOverview(userId: string) {
+  const [decks, snapshot] = await Promise.all([
+    getDecksByUser(userId),
+    getDb()
+      .collection(CARD_COL)
+      .where('userId', '==', userId)
+      .select('deckId', 'nextReview', 'interval', 'repetitions', 'starred')
+      .get(),
+  ]);
+  const groups = new Map<string, FlashCard[]>();
+  for (const doc of snapshot.docs) {
+    const card = docToCard(doc);
+    const group = groups.get(card.deckId) ?? [];
+    group.push(card);
+    groups.set(card.deckId, group);
+  }
+  const now = Date.now();
+  return decks.map((deck) => {
+    const cards = groups.get(deck.id) ?? [];
+    return { ...deck, cardCount: cards.length, progress: progress(cards, now) };
+  });
 }

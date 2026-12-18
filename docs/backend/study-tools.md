@@ -49,9 +49,11 @@ Decks are separate from cards: `flashcard_decks_v1` and `flashcard_cards_v1` are
 
 Deck fields are title (nonblank, 120), description (500), color (`violet`, `rose`, `amber`, `emerald`, `sky`, `slate`), emoji (8), subjectId (nullable nonnegative safe integer), subjectName (nullable, 80), and tags (at most 20 strings, each 40). Creation defaults to violet, the implementation's ruler icon, empty metadata, and zero cards. Creation uses null for absent subject metadata. String trimming applies before saving.
 
-Cards accept front/back (2,000 each), hint (500), and at most ten tags of forty characters. Creation requires front or back to contain text after trimming; a single blank side is allowed. Bulk requests contain 1-500 cards and validate all inputs before writing. Card PATCH requires a supported field but can set both sides empty. Metadata edits do not recompute review scheduling.
+Cards accept front/back (2,000 each), hint (500), and at most ten tags of forty characters. Creation requires front or back to contain text after trimming; a single blank side is allowed. Bulk requests contain 1-500 cards and validate all inputs before writing. Card PATCH accepts a boolean `starred` flag and requires at least one nonblank side after edits. Metadata edits do not recompute review scheduling.
 
-New cards receive repetitions 0, easeFactor 2.5, interval 1 day, nextReview now, lastReview null, and created/updated times. Review PATCH accepts nonnegative safe-integer repetitions, easeFactor 1.3-4, interval at least 1, a valid millisecond nextReview timestamp, and nullable lastReview. These values are supplied by the client; the route does not run an SM-2 algorithm itself.
+New cards receive repetitions 0, easeFactor 2.5, interval 1 day, nextReview now, lastReview null, and created/updated times. For compatibility, legacy review PATCH accepts nonnegative safe-integer repetitions, easeFactor 1.3-4, interval at least 1, a valid millisecond nextReview timestamp, and nullable lastReview. The study UI instead sends only `rating` (Again, Hard, Good or Easy) and `expectedLastReview` (null for new cards or the timestamp last read). The transaction checks ownership and computes the new schedule on the server. A stale timestamp returns 409. Again schedules a retry in ten minutes. Practice does not write reviews.
+
+GET /api/flashcards?overview=1 adds due, mastered and starred counts and the earliest review timestamp under each deck's progress field. This reads scheduling fields for all owned cards. Omit the query for a lightweight deck list.
 
 ```js
 const deck = await fetch('/api/flashcards', {

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 
+import { ratings, type Rating } from '@/lib/flashcards';
 import { getAuthenticatedUserId } from '@/app/api/lib/authenticatedUser';
 import { deleteCard, updateCard } from '@/app/api/lib/flashcardsDb';
 import {
@@ -9,6 +10,7 @@ import {
   withValidation,
 } from '@/app/api/lib/routeValidation';
 import { cardFields, reviewFields } from '@/app/api/lib/studyValidation';
+import { boolean, InputError, nullable, oneOf, timestamp } from '@/app/api/lib/validation';
 
 export const PATCH = withValidation(async function PATCH(
   req: NextRequest,
@@ -23,10 +25,28 @@ export const PATCH = withValidation(async function PATCH(
 
   const body = await readJsonObject(req);
 
-  validateFields(body, { ...cardFields, ...reviewFields }, true);
+  if ('rating' in body) {
+    validateFields(body, { rating: oneOf(ratings), expectedLastReview: nullable(timestamp) });
+    if (!('expectedLastReview' in body) || Object.keys(body).length !== 2)
+      throw new InputError('Provide only rating and expectedLastReview');
+    const card = await updateCard(
+      cardId,
+      deckId,
+      userId,
+      {},
+      {
+        rating: body.rating as Rating,
+        expectedLastReview: body.expectedLastReview as number | null,
+      }
+    );
+    if (!card) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+    return NextResponse.json({ success: true, card });
+  }
+  validateFields(body, { ...cardFields, ...reviewFields, starred: boolean }, true);
 
   const updates: Parameters<typeof updateCard>[3] = {};
 
+  if (typeof body.starred === 'boolean') updates.starred = body.starred;
   if (typeof body.front === 'string') updates.front = body.front.trim().slice(0, 2000);
   if (typeof body.back === 'string') updates.back = body.back.trim().slice(0, 2000);
   if (typeof body.hint === 'string') updates.hint = body.hint.trim().slice(0, 500);

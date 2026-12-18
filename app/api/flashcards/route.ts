@@ -1,7 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 
 import { getAuthenticatedUserId } from '@/app/api/lib/authenticatedUser';
-import { createDeck, getDecksByUser, type DeckColor } from '@/app/api/lib/flashcardsDb';
+import {
+  createDeck,
+  getDeckOverview,
+  getDecksByUser,
+  type DeckColor,
+} from '@/app/api/lib/flashcardsDb';
 import { readJsonObject, validateFields, withValidation } from '@/app/api/lib/routeValidation';
 import { deckFields } from '@/app/api/lib/studyValidation';
 
@@ -11,7 +16,9 @@ export const GET = withValidation(async function GET(req: NextRequest) {
   const userId = await getAuthenticatedUserId(req);
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-  const decks = await getDecksByUser(userId);
+  const decks = await (
+    req.nextUrl.searchParams.get('overview') === '1' ? getDeckOverview : getDecksByUser
+  )(userId);
   return NextResponse.json({ success: true, decks });
 });
 
