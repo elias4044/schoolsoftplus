@@ -17,8 +17,12 @@ import {
 } from 'lucide-react';
 
 import { apiFetch } from '@/lib/api-client';
+import { useRegisterCommandActions } from '@/lib/command-actions';
+import { createDraftNote } from '@/lib/create-draft-note';
+import { useNotificationCenter } from '@/lib/notification-context';
 import { cn } from '@/lib/utils';
 import NoteEditor, { type Note } from '@/components/NoteEditor';
+import { PageCommand } from '@/components/page-command';
 import ShareConversationPicker, { type ShareCardRef } from '@/components/ShareConversationPicker';
 import type { NoteStatus } from '@/app/api/lib/notesDb';
 
@@ -56,6 +60,7 @@ export default function NotesPage() {
 }
 
 function NotesPageContent() {
+  const notifications = useNotificationCenter();
   const linkedNoteId = useSearchParams().get('id');
   const [notes, setNotes] = useState<Note[]>([]);
   const [loading, setLoading] = useState(true);
@@ -109,17 +114,13 @@ function NotesPageContent() {
     if (creating) return;
     setCreating(true);
     try {
-      const res = await apiFetch<{ note: Note }>('/api/notes', {
-        method: 'POST',
-        body: JSON.stringify({
-          title: 'Untitled',
-          content: '',
-          status: 'draft',
-        }) as unknown as BodyInit,
-      });
+      const res = await createDraftNote();
+      setSearch('');
       setNotes((n) => [res.note, ...n]);
       setSelected(res.note.id);
       setMobileView('editor');
+    } catch {
+      notifications.error('Could not create note', 'Please try again.');
     } finally {
       setCreating(false);
     }
@@ -150,7 +151,7 @@ function NotesPageContent() {
       setSelected(res.note.id);
       setMobileView('editor');
     } catch {
-      /* ignore */
+      notifications.error('Could not duplicate note');
     }
   };
 
@@ -173,7 +174,7 @@ function NotesPageContent() {
       setSelected(res.note.id);
       setMobileView('editor');
     } catch {
-      /* ignore */
+      notifications.error('Could not import note');
     }
   };
 
@@ -184,8 +185,71 @@ function NotesPageContent() {
 
   const activeNote = notes.find((n) => n.id === selected) ?? null;
 
+  useRegisterCommandActions('notes', [
+    {
+      id: 'new-note',
+      label: 'Create new note',
+      keywords: 'draft write memo',
+      group: 'Notes',
+      icon: Plus,
+      disabled: loading || creating,
+      run: createNote,
+    },
+    {
+      id: 'find-note',
+      label: 'Search note contents',
+      group: 'Notes',
+      icon: Search,
+      run: () => {
+        setMobileView('list');
+        requestAnimationFrame(() => searchRef.current?.focus());
+      },
+    },
+    {
+      id: 'import-note',
+      label: 'Import a Markdown or text file',
+      keywords: 'note upload txt md',
+      group: 'Notes',
+      icon: Upload,
+      disabled: loading,
+      run: () => importInputRef.current?.click(),
+    },
+    ...(activeNote
+      ? [
+          {
+            id: 'duplicate-note',
+            label: 'Duplicate note',
+            description: activeNote.title,
+            group: 'Notes',
+            icon: FileText,
+            run: () => duplicateNote(activeNote),
+          },
+          {
+            id: 'share-note',
+            label: 'Share note in a conversation',
+            description: activeNote.title,
+            group: 'Notes',
+            icon: MessageSquare,
+            run: () => openSharePicker(activeNote),
+          },
+        ]
+      : []),
+  ]);
   return (
     <>
+      {!loading && (
+        <PageCommand
+          actions={{}}
+          onNote={(id) => {
+            if (!notes.some((note) => note.id === id)) {
+              notifications.error('Note unavailable', 'It may have been deleted.');
+              return;
+            }
+            setSearch('');
+            selectNote(id);
+          }}
+        />
+      )}
       <div className="flex h-full overflow-hidden">
         {/* Note list panel */}
         <div

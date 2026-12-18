@@ -25,6 +25,7 @@ import {
   scheduleClassesKey,
   scheduleKey,
 } from '@/lib/cache/schedule';
+import { useRegisterCommandActions } from '@/lib/command-actions';
 import {
   buildCalendarDay,
   mergeScheduleItems,
@@ -50,6 +51,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { CalendarExport } from '@/components/calendar-export';
+import { PageCommand } from '@/components/page-command';
 import {
   CalendarItemDialog,
   EventEditor,
@@ -255,8 +257,72 @@ export default function SchedulePage() {
     setWeekOffset((offset) => (delta === 0 ? 0 : offset + delta));
   }
 
+  const actions = {
+    print: () => setPrintOpen(true),
+    export: () => {
+      setScheduleSource(PERSONAL_SCHEDULE);
+      setExportOpen(true);
+    },
+    event: () => {
+      setScheduleSource(PERSONAL_SCHEDULE);
+      setEventDay(
+        selectedDay === undefined && today >= start && today <= dates.sunday
+          ? today
+          : days[activeDay].key
+      );
+    },
+  };
+  useRegisterCommandActions(
+    'schedule',
+    dialogOpen
+      ? []
+      : [
+          {
+            id: 'previous-week',
+            label: 'Previous week',
+            icon: ChevronLeft,
+            group: 'Schedule',
+            run: () => moveWeek(-1),
+          },
+          {
+            id: 'next-week',
+            label: 'Next week',
+            icon: ChevronRight,
+            group: 'Schedule',
+            run: () => moveWeek(1),
+          },
+          {
+            id: 'current-week',
+            label: 'Jump to this week',
+            keywords: 'today',
+            icon: CalendarDays,
+            group: 'Schedule',
+            run: () => moveWeek(0),
+          },
+          {
+            id: 'schedule-view',
+            label: view === 'days' ? 'Show timetable' : 'Show days view',
+            icon: CalendarDays,
+            group: 'Schedule',
+            run: () => changeView(view === 'days' ? 'timetable' : 'days'),
+          },
+          ...(!personal
+            ? [
+                {
+                  id: 'personal',
+                  label: 'Show my schedule',
+                  icon: Users,
+                  group: 'Schedule',
+                  run: () => setScheduleSource(PERSONAL_SCHEDULE),
+                },
+              ]
+            : []),
+        ]
+  );
+
   return (
     <MotionConfig reducedMotion="user">
+      <PageCommand actions={actions} />
       <Tabs.Root
         value={view}
         onValueChange={(value) => changeView(value as View)}
@@ -297,13 +363,7 @@ export default function SchedulePage() {
               <Button
                 size="sm"
                 className="h-11 gap-1 px-2.5 @sm:gap-2 @sm:px-3.5 @2xl:h-9"
-                onClick={() =>
-                  setEventDay(
-                    selectedDay === undefined && today >= start && today <= dates.sunday
-                      ? today
-                      : days[activeDay].key
-                  )
-                }
+                onClick={actions.event}
               >
                 <Plus /> Add event
               </Button>

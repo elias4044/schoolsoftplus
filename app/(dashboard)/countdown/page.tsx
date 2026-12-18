@@ -26,6 +26,7 @@ import {
 import { Dialog as Modal } from 'radix-ui';
 
 import { apiFetch } from '@/lib/api-client';
+import { useRegisterCommandActions } from '@/lib/command-actions';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -37,6 +38,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { PageCommand } from '@/components/page-command';
 
 import styles from './countdown.module.css';
 import { Landscape } from './landscape';
@@ -597,8 +599,45 @@ export default function CountdownPage() {
       {error}
     </p>
   );
+  useRegisterCommandActions(
+    'countdown',
+    editor || deleting || cinema
+      ? []
+      : [
+          ...tabs.map((name) => ({
+            id: 'countdown-' + name,
+            group: 'Countdowns',
+            label: 'Show ' + name.toLowerCase() + ' countdowns',
+            icon: Timer,
+            run: () => {
+              setTab(name);
+              setQuery('');
+            },
+          })),
+          ...(featured
+            ? [
+                {
+                  id: 'cinema',
+                  group: 'Countdowns',
+                  label: 'Open fullscreen countdown',
+                  description: featured.title,
+                  icon: Expand,
+                  run: () => setCinema({ items: upcoming, initial: featured }),
+                },
+              ]
+            : []),
+        ]
+  );
   return (
     <div className="@container mx-auto max-w-6xl space-y-5 p-4 md:p-6">
+      <PageCommand
+        actions={{
+          new: () => {
+            setError('');
+            setEditor({ initial: DEFAULT_FORM });
+          },
+        }}
+      />
       <header className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="flex items-center gap-2 text-xl font-bold tracking-tight @sm:text-2xl">
           <Timer className="text-brand-strong size-6" />
