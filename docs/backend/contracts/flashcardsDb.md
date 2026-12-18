@@ -2,7 +2,7 @@
 
 [Implementation](https://github.com/elias4044/schoolsoftplus/blob/main/app/api/lib/flashcardsDb.ts#L1) | [Contract index](README.md) | [Architecture](../architecture.md)
 
-Source SHA-256: `e4cf9b7989eafd02110a952d4899a71fe4834d5848d08574eae2dd6572cb29b6`. These are source-derived declarations, not a claim that TypeScript types alone validate runtime data. Read the domain guides for semantics and side effects. Non-ASCII text is escaped in excerpts.
+Source SHA-256: `db24478bbcc040eda67b7d176fa96b720888370f11ea4c17d406947fc76b6d9c`. These are source-derived declarations, not a claim that TypeScript types alone validate runtime data. Read the domain guides for semantics and side effects. Non-ASCII text is escaped in excerpts.
 
 ## DeckColor
 
@@ -33,6 +33,7 @@ export interface FlashDeck {
 
 ```ts
 export interface FlashCard {
+  starred: boolean;
   id: string;
   deckId: string;
   userId: string;
@@ -134,6 +135,7 @@ export async function updateCard(
   updates: Partial<
     Pick<
       FlashCard,
+      | 'starred'
       | 'front'
       | 'back'
       | 'hint'
@@ -144,7 +146,8 @@ export async function updateCard(
       | 'nextReview'
       | 'lastReview'
     >
-  >
+  >,
+  review?: { rating: Rating; expectedLastReview: number | null }
 ): Promise<FlashCard | null>;
 ```
 
@@ -178,4 +181,10 @@ export async function bulkCreateCards(
   userId: string,
   cards: Pick<FlashCard, 'front' | 'back' | 'hint' | 'tags'>[]
 ): Promise<FlashCard[] | null>;
+```
+
+## getDeckOverview
+
+```ts
+export async function getDeckOverview(userId: string);
 ```

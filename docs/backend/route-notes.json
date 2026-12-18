@@ -369,7 +369,7 @@
   },
   "/api/flashcards": {
     "guide": "study-tools",
-    "summary": "List owned decks newest-updated first or create an empty deck from validated metadata. Creation requires nonblank title and returns 201 with cardCount zero. This route does not create cards; use the child cards route after retaining the returned deck ID.",
+    "summary": "List owned decks newest-updated first (add ?overview=1 for per-deck progress) or create an empty deck from validated metadata. Creation requires nonblank title and returns 201 with cardCount zero. This route does not create cards; use the child cards route after retaining the returned deck ID.",
     "examples": {
       "GET": {},
       "POST": {
@@ -413,14 +413,12 @@
   },
   "/api/flashcards/[deckId]/cards/[cardId]": {
     "guide": "study-tools",
-    "summary": "Update card text/tags and client-calculated review state, or delete a card and decrement its parent count. Verify both deck ownership and the card's actual deck/owner in a transaction. PATCH requires a supported field, but unlike creation does not require a nonblank side. No scheduling algorithm is run by the handler.",
+    "summary": "Edit text, tags or starred status, schedule a review, or delete a card. Ownership and parent deck are checked transactionally. Send rating and expectedLastReview alone to schedule a review. A stale review returns 409. At least one side must contain text.",
     "examples": {
       "PATCH": {
         "body": {
-          "repetitions": 1,
-          "easeFactor": 2.5,
-          "interval": 1,
-          "nextReview": 1793404800000
+          "rating": "Good",
+          "expectedLastReview": null
         }
       },
       "DELETE": {}

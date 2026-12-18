@@ -9,6 +9,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import Link from 'next/link';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   AlignLeft,
@@ -1399,6 +1400,11 @@ export default function NoteEditor({
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="min-w-48">
+              <DropdownMenuItem asChild>
+                <Link href={'/flashcards?note=' + encodeURIComponent(note.id)}>
+                  Make flashcards from saved note
+                </Link>
+              </DropdownMenuItem>
               <DropdownMenuItem onClick={openFind}>
                 <Search className="h-3.5 w-3.5" /> Find &amp; replace
               </DropdownMenuItem>

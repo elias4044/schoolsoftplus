@@ -4,7 +4,7 @@ Copy an owned source deck, or one backed by a live deck-share message whose conv
 
 [Domain guide](../study-tools.md) | [Common validation and errors](../architecture.md) | [All routes](README.md)
 
-Implementation: [app/api/flashcards/import/route.ts](https://github.com/elias4044/schoolsoftplus/blob/main/app/api/flashcards/import/route.ts#L1). Source SHA-256: `35f4bf2653b0d35b04b692d5337450d754495ebbd8a5f56333b299edc5d039b1`.
+Implementation: [app/api/flashcards/import/route.ts](https://github.com/elias4044/schoolsoftplus/blob/main/app/api/flashcards/import/route.ts#L1). Source SHA-256: `51af6a60eee07e87b75756aafe252a2df2748abe45b64d9dc527200f7f2f8c6a`.
 
 The following expressions are extracted from executable source. They are not example response values. Conditional branches, local variables, and upstream payloads retain their source names; consult the guide for their meaning. Shared wrapper errors and validation apply in addition to the branches shown here. Non-ASCII characters in excerpts are escaped. Source links follow main and can move after this snapshot.
 
@@ -33,45 +33,62 @@ curl -i -b cookies.txt -c cookies.txt -X POST \
 
 #### Request reads
 
+
 ```ts
-readJsonObject(req);
+readJsonObject(req)
 ```
 
+
 #### Parsed body and local type
+
 
 ```ts
 const body = await readJsonObject(req);
 ```
 
+
 #### Response branches
 
-```ts
-NextResponse.json({ success: false, error: 'Not authenticated.' }, { status: 401 });
-```
 
 ```ts
-NextResponse.json({ success: false, error: 'deckId is required.' }, { status: 400 });
+NextResponse.json({ success: false, error: 'Not authenticated.' }, { status: 401 })
 ```
 
-```ts
-NextResponse.json({ success: false, error: 'Invalid message id.' }, { status: 400 });
-```
 
 ```ts
-NextResponse.json({ success: false, error: 'Deck no longer available.' }, { status: 404 });
+NextResponse.json({ success: false, error: 'deckId is required.' }, { status: 400 })
 ```
 
+
 ```ts
-NextResponse.json({ success: false, error: 'Deck no longer available.' }, { status: 404 });
+NextResponse.json({ success: false, error: 'Invalid message id.' }, { status: 400 })
 ```
+
+
+```ts
+NextResponse.json(
+      { success: false, error: 'Deck no longer available.' },
+      { status: 404 }
+    )
+```
+
+
+```ts
+NextResponse.json(
+          { success: false, error: 'Deck no longer available.' },
+          { status: 404 }
+        )
+```
+
 
 ```ts
 NextResponse.json({
-  success: true,
-  deck: { ...newDeck, cardCount: cardData.length },
-  cardCount: cardData.length,
-});
+    success: true,
+    deck: { ...newDeck, cardCount: cardData.length },
+    cardCount: cardData.length,
+  })
 ```
+
 
 #### Cookie writes
 

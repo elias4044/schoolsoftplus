@@ -6,35 +6,30 @@ import { readRouteBody } from '@/app/api/lib/requestBody';
 import { withValidation } from '@/app/api/lib/routeValidation';
 import { requireSession } from '@/app/api/lib/schoolsoft';
 
-// Rate limiting
+function failure(message: string, status: number) {
+  return NextResponse.json({ success: false, message, error: message }, { status });
+}
 
 /** POST /api/ai/flashcards — generate flashcard Q&A pairs from source text */
 export const POST = withValidation(async function POST(req: NextRequest) {
   // Rate limiting
   const sess = await requireSession(req);
-  if (!sess)
-    return NextResponse.json({ success: false, message: 'Not authenticated.' }, { status: 401 });
+  if (!sess) return failure('Not authenticated.', 401);
 
   enforceRateLimit('ai:flashcards:' + sess.userId, 8);
 
   if (!process.env.GEMINI_API_KEY) {
-    return NextResponse.json({ success: false, message: 'AI is not configured.' }, { status: 503 });
+    return failure('AI is not configured.', 503);
   }
 
   const body = (await readRouteBody(req)) as { text?: string; count?: number; language?: string };
 
   const text = typeof body.text === 'string' ? body.text.trim() : '';
   if (!text || text.length < 20) {
-    return NextResponse.json(
-      { success: false, message: 'text must be at least 20 characters.' },
-      { status: 400 }
-    );
+    return failure('text must be at least 20 characters.', 400);
   }
   if (text.length > 20_000) {
-    return NextResponse.json(
-      { success: false, message: 'text is too long (max 20 000 characters).' },
-      { status: 400 }
-    );
+    return failure('text is too long (max 20 000 characters).', 400);
   }
 
   const count = Math.min(
@@ -85,17 +80,11 @@ ${text}`;
     try {
       cards = JSON.parse(jsonStr);
     } catch {
-      return NextResponse.json(
-        { success: false, message: 'AI returned unparseable output. Try again.' },
-        { status: 502 }
-      );
+      return failure('AI returned unparseable output. Try again.', 502);
     }
 
     if (!Array.isArray(cards)) {
-      return NextResponse.json(
-        { success: false, message: 'AI returned unexpected format.' },
-        { status: 502 }
-      );
+      return failure('AI returned unexpected format.', 502);
     }
 
     // Sanitise
@@ -110,11 +99,12 @@ ${text}`;
         hint: typeof c.hint === 'string' ? c.hint.trim().slice(0, 500) : '',
         tags: [] as string[],
       }))
-      .slice(0, 30);
+      .filter((c) => c.front && c.back)
+      .slice(0, count);
 
     return NextResponse.json({ success: true, cards: clean });
   } catch (err) {
     console.error('[ai/flashcards] Gemini error:', (err as Error).message);
-    return NextResponse.json({ success: false, message: 'AI generation failed.' }, { status: 500 });
+    return failure('AI generation failed.', 500);
   }
 });

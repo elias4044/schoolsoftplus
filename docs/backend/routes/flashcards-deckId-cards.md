@@ -4,7 +4,7 @@ Create a single card or 1-500 validated cards inside an owned deck. At least fro
 
 [Domain guide](../study-tools.md) | [Common validation and errors](../architecture.md) | [All routes](README.md)
 
-Implementation: [app/api/flashcards/[deckId]/cards/route.ts](https://github.com/elias4044/schoolsoftplus/blob/main/app/api/flashcards/%5BdeckId%5D/cards/route.ts#L1). Source SHA-256: `a1eef9899d9cdce56449fe35384656ece60cbb0c897d249a0ca0d74789ef51e5`.
+Implementation: [app/api/flashcards/[deckId]/cards/route.ts](https://github.com/elias4044/schoolsoftplus/blob/main/app/api/flashcards/%5BdeckId%5D/cards/route.ts#L1). Source SHA-256: `ebf9958ab874230731aaee727585ccb5a667ca656dc3ab80f13c3f7c7d829d04`.
 
 The following expressions are extracted from executable source. They are not example response values. Conditional branches, local variables, and upstream payloads retain their source names; consult the guide for their meaning. Shared wrapper errors and validation apply in addition to the branches shown here. Non-ASCII characters in excerpts are escaped. Source links follow main and can move after this snapshot.
 
@@ -34,33 +34,42 @@ curl -i -b cookies.txt -c cookies.txt -X POST \
 
 #### Request reads
 
+
 ```ts
-readJsonObject(req);
+readJsonObject(req)
 ```
 
+
 #### Parsed body and local type
+
 
 ```ts
 const body = await readJsonObject(req);
 ```
 
+
 #### Response branches
 
-```ts
-NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-```
 
 ```ts
-NextResponse.json({ error: 'Deck not found' }, { status: 404 });
+NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 ```
 
-```ts
-NextResponse.json({ success: true, cards }, { status: 201 });
-```
 
 ```ts
-NextResponse.json({ success: true, card }, { status: 201 });
+NextResponse.json({ error: 'Deck not found' }, { status: 404 })
 ```
+
+
+```ts
+NextResponse.json({ success: true, cards }, { status: 201 })
+```
+
+
+```ts
+NextResponse.json({ success: true, card }, { status: 201 })
+```
+
 
 #### Cookie writes
 

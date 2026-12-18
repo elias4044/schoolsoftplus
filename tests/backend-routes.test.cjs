@@ -80,6 +80,7 @@ function createStore(initial = {}, { failCommit, retry = false } = {}) {
         assert.ok(['==', 'array-contains'].includes(operator));
         return collection(name, [...filters, [field, value, operator]], max, after);
       },
+      select: () => collection(name, filters, max, after),
       orderBy: () => collection(name, filters, max, after),
       startAfter: (cursor) => collection(name, filters, max, cursor.ref.path),
       limit: (limit) => collection(name, filters, limit, after),
@@ -547,6 +548,14 @@ test('invalid fields and empty updates cannot reach persistence', async () => {
     ['flashcards/[deckId]', 'PATCH', { tags: [123] }],
     ['flashcards/[deckId]/cards', 'POST', { cards: [{ front: 'ok' }, null] }],
     ['flashcards/[deckId]/cards', 'POST', { cards: Array(501).fill({ front: 'ok' }) }],
+    ['flashcards/[deckId]/cards/[cardId]', 'PATCH', { rating: 'Good' }],
+    ['flashcards/[deckId]/cards/[cardId]', 'PATCH', { rating: 'Pass', expectedLastReview: null }],
+    [
+      'flashcards/[deckId]/cards/[cardId]',
+      'PATCH',
+      { rating: 'Good', expectedLastReview: null, interval: 10 },
+    ],
+    ['flashcards/[deckId]/cards/[cardId]', 'PATCH', { starred: 1 }],
     ['flashcards/[deckId]/cards/[cardId]', 'PATCH', { nextReview: -1 }],
     ['flashcards/[deckId]/cards/[cardId]', 'PATCH', '{"easeFactor":1e999}'],
     ['flashcards/[deckId]/cards/[cardId]', 'PATCH', { repetitions: 0.5 }],
@@ -797,6 +806,14 @@ test('valid creates, metadata edits, and study reviews preserve their response c
     ['flashcards/[deckId]', 'PATCH', { subjectId: null, color: 'sky' }, 'updateDeck', 'deck', 200],
     ['flashcards/[deckId]/cards', 'POST', { front: 'Question' }, 'createCard', 'card', 201],
     ['flashcards/[deckId]/cards', 'POST', { cards: [cardInput] }, 'bulkCreateCards', 'cards', 201],
+    [
+      'flashcards/[deckId]/cards/[cardId]',
+      'PATCH',
+      { rating: 'Good', expectedLastReview: null },
+      'updateCard',
+      'card',
+      200,
+    ],
     [
       'flashcards/[deckId]/cards/[cardId]',
       'PATCH',
@@ -1547,4 +1564,46 @@ test('deletion removes private details only after the SchoolSoft delete succeeds
   assert.equal((await response.json()).detailsCleared, true);
   assert.equal(await read(), null);
   assert.equal(calls[1], '/rest-api/student/calendar/event/123');
+});
+
+test('flashcard reviews are scheduled once and stale ratings conflict', async () => {
+  const store = createStore(initialCards());
+  const api = store.load('app/api/lib/flashcardsDb.ts');
+  const rate = () =>
+    api.updateCard('card', 'deck', 'first.last', {}, { rating: 'Good', expectedLastReview: null });
+  const first = await rate();
+  assert.equal(first.nextReview - first.lastReview, 86400000);
+  assert.equal(first.repetitions, 1);
+  await assert.rejects(rate(), { status: 409 });
+  assert.equal(store.data.get(cardPath).repetitions, 1);
+  await api.updateCard('card', 'deck', 'first.last', { starred: true });
+  const decks = await api.getDeckOverview('first.last');
+  assert.equal(decks.find((d) => d.id === 'deck').progress.starred, 1);
+  assert.equal(decks.find((d) => d.id === 'deck').progress.due, 0);
+  assert.equal((await api.getDeckOverview('outsider')).length, 0);
+});
+
+test('flashcard scheduling handles lapses and long intervals', () => {
+  const { schedule } = createLoader()('lib/flashcards.ts');
+  const card = { interval: 10, easeFactor: 1.3, repetitions: 4 };
+  const lapse = schedule(card, 'Again', 100);
+  assert.equal(lapse.repetitions, 0);
+  assert.equal(lapse.nextReview, 600100);
+  assert.equal(lapse.easeFactor, 1.3);
+  assert.ok(schedule(card, 'Easy', 0).interval > schedule(card, 'Good', 0).interval);
+  assert.equal(schedule({ ...card, interval: 3650 }, 'Easy', 0).interval, 3650);
+});
+
+test('flashcard imports keep Unicode content and strip private fields', () => {
+  const { parseImport } = createLoader()('lib/flashcards.ts');
+  const [row] = parseImport('Vilken färg?\tBlå\tHimmel');
+  assert.equal(row.back, 'Blå');
+  assert.equal(row.hint, 'Himmel');
+  const [clean] = parseImport(
+    JSON.stringify({ cards: [{ ...row, userId: 'private', nextReview: 100 }] })
+  );
+  assert.equal(clean.userId, undefined);
+  assert.equal(clean.nextReview, undefined);
+  assert.throws(() => parseImport('missing answer'));
+  assert.throws(() => parseImport('[null]'));
 });

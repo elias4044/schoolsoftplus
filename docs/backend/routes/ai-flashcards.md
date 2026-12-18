@@ -4,7 +4,7 @@ Generate unsaved study cards from source text. Requires verified cookies, an ins
 
 [Domain guide](../integrations.md) | [Common validation and errors](../architecture.md) | [All routes](README.md)
 
-Implementation: [app/api/ai/flashcards/route.ts](https://github.com/elias4044/schoolsoftplus/blob/main/app/api/ai/flashcards/route.ts#L1). Source SHA-256: `3786a9874689c5305f02d8fafa97d7bd0b05b71442d66487fdd993b5b86cfa00`.
+Implementation: [app/api/ai/flashcards/route.ts](https://github.com/elias4044/schoolsoftplus/blob/main/app/api/ai/flashcards/route.ts#L1). Source SHA-256: `92c1ba26e51a937f214b84e242adf13204e35254c5d8a1740b9b24f4986d496a`.
 
 The following expressions are extracted from executable source. They are not example response values. Conditional branches, local variables, and upstream payloads retain their source names; consult the guide for their meaning. Shared wrapper errors and validation apply in addition to the branches shown here. Non-ASCII characters in excerpts are escaped. Source links follow main and can move after this snapshot.
 
@@ -17,7 +17,7 @@ The following expressions are extracted from executable source. They are not exa
 
 ## POST /api/ai/flashcards
 
-[Handler source](https://github.com/elias4044/schoolsoftplus/blob/main/app/api/ai/flashcards/route.ts#L12).
+[Handler source](https://github.com/elias4044/schoolsoftplus/blob/main/app/api/ai/flashcards/route.ts#L14).
 
 ### Example request
 
@@ -34,58 +34,27 @@ curl -i -b cookies.txt -c cookies.txt -X POST \
 
 #### Request reads
 
+
 ```ts
-readRouteBody(req);
+readRouteBody(req)
 ```
 
+
 #### Parsed body and local type
+
 
 ```ts
 const body = (await readRouteBody(req)) as { text?: string; count?: number; language?: string };
 ```
 
+
 #### Response branches
 
-```ts
-NextResponse.json({ success: false, message: 'Not authenticated.' }, { status: 401 });
-```
 
 ```ts
-NextResponse.json({ success: false, message: 'AI is not configured.' }, { status: 503 });
+NextResponse.json({ success: true, cards: clean })
 ```
 
-```ts
-NextResponse.json(
-  { success: false, message: 'text must be at least 20 characters.' },
-  { status: 400 }
-);
-```
-
-```ts
-NextResponse.json(
-  { success: false, message: 'text is too long (max 20 000 characters).' },
-  { status: 400 }
-);
-```
-
-```ts
-NextResponse.json(
-  { success: false, message: 'AI returned unparseable output. Try again.' },
-  { status: 502 }
-);
-```
-
-```ts
-NextResponse.json({ success: false, message: 'AI returned unexpected format.' }, { status: 502 });
-```
-
-```ts
-NextResponse.json({ success: true, cards: clean });
-```
-
-```ts
-NextResponse.json({ success: false, message: 'AI generation failed.' }, { status: 500 });
-```
 
 #### Cookie writes
 
@@ -93,10 +62,32 @@ No direct cookie writes. Shared authentication/wrapper helpers can still set rec
 
 #### Direct upstream calls
 
+
 ```ts
 ai.models.generateContent({
-  model: 'gemini-3.1-flash-lite',
-  contents: [{ role: 'user', parts: [{ text: prompt }] }],
-  config: { temperature: 0.4, maxOutputTokens: 4096 },
-});
+      model: 'gemini-3.1-flash-lite',
+      contents: [{ role: 'user', parts: [{ text: prompt }] }],
+      config: { temperature: 0.4, maxOutputTokens: 4096 },
+    })
 ```
+
+
+## Local helper behavior
+
+The route also uses these local functions. Imported persistence and authentication behavior is described in the domain guide.
+
+### failure
+
+[Implementation](https://github.com/elias4044/schoolsoftplus/blob/main/app/api/ai/flashcards/route.ts#L9).
+
+#### Response branches
+
+
+```ts
+NextResponse.json({ success: false, message, error: message }, { status })
+```
+
+
+#### Upstream calls
+
+No direct upstream call.

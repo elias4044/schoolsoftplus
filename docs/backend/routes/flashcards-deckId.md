@@ -4,7 +4,7 @@ GET returns an owned deck and its cards oldest-created first. PATCH updates supp
 
 [Domain guide](../study-tools.md) | [Common validation and errors](../architecture.md) | [All routes](README.md)
 
-Implementation: [app/api/flashcards/[deckId]/route.ts](https://github.com/elias4044/schoolsoftplus/blob/main/app/api/flashcards/%5BdeckId%5D/route.ts#L1). Source SHA-256: `522a2d1aa7e666cbb973f2b7b3027e92ecd30a1d910ae12e87bbac229512f64c`.
+Implementation: [app/api/flashcards/[deckId]/route.ts](https://github.com/elias4044/schoolsoftplus/blob/main/app/api/flashcards/%5BdeckId%5D/route.ts#L1). Source SHA-256: `c80bf71cab59815a2e5f27bd4b064940553e156633095ab5e8fafca32fdd1516`.
 
 The following expressions are extracted from executable source. They are not example response values. Conditional branches, local variables, and upstream payloads retain their source names; consult the guide for their meaning. Shared wrapper errors and validation apply in addition to the branches shown here. Non-ASCII characters in excerpts are escaped. Source links follow main and can move after this snapshot.
 
@@ -40,17 +40,21 @@ No direct body declaration. See shared helpers for delegated parsing.
 
 #### Response branches
 
-```ts
-NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-```
 
 ```ts
-NextResponse.json({ error: 'Not found' }, { status: 404 });
+NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 ```
 
+
 ```ts
-NextResponse.json({ success: true, deck, cards });
+NextResponse.json({ error: 'Not found' }, { status: 404 })
 ```
+
+
+```ts
+NextResponse.json({ success: true, deck, cards })
+```
+
 
 #### Cookie writes
 
@@ -79,29 +83,37 @@ curl -i -b cookies.txt -c cookies.txt -X PATCH \
 
 #### Request reads
 
+
 ```ts
-readJsonObject(req);
+readJsonObject(req)
 ```
 
+
 #### Parsed body and local type
+
 
 ```ts
 const body = await readJsonObject(req);
 ```
 
+
 #### Response branches
 
-```ts
-NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-```
 
 ```ts
-NextResponse.json({ error: 'Not found' }, { status: 404 });
+NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 ```
 
+
 ```ts
-NextResponse.json({ success: true, deck });
+NextResponse.json({ error: 'Not found' }, { status: 404 })
 ```
+
+
+```ts
+NextResponse.json({ success: true, deck })
+```
+
 
 #### Cookie writes
 
@@ -136,17 +148,21 @@ No direct body declaration. See shared helpers for delegated parsing.
 
 #### Response branches
 
-```ts
-NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-```
 
 ```ts
-NextResponse.json({ error: 'Not found' }, { status: 404 });
+NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 ```
 
+
 ```ts
-NextResponse.json({ success: true });
+NextResponse.json({ error: 'Not found' }, { status: 404 })
 ```
+
+
+```ts
+NextResponse.json({ success: true })
+```
+
 
 #### Cookie writes
 
