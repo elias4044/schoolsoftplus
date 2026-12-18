@@ -91,15 +91,56 @@ export const scheduleKey = (week: Week, classId?: string) =>
     : `schedule:class:${classId}:week:${week}`;
 
 export function fetchSchedule(week: Week, classId?: string, maxAgeMs = 0): Promise<Lesson[]> {
-  return fetchCached(scheduleKey(week, classId), maxAgeMs, async () => {
-    const response = await apiFetch<{ schedule: unknown[] }>('/api/schedule', {
-      params: { week, classId },
-    });
-    if (!Array.isArray(response?.schedule)) throw new Error('Invalid schedule response');
-    return response.schedule
-      .map(mapScheduleEvent)
-      .filter((lesson): lesson is Lesson => lesson !== null);
-  });
+  return fetchCached(
+    scheduleKey(week, classId),
+    maxAgeMs,
+    async () => {
+      const response = await apiFetch<{ schedule: unknown[] }>('/api/schedule', {
+        params: { week, classId },
+      });
+      if (!Array.isArray(response?.schedule)) throw new Error('Invalid schedule response');
+      return response.schedule
+        .map((row) => mapScheduleEvent(row, classId === undefined))
+        .filter((lesson): lesson is Lesson => lesson !== null);
+    },
+    false,
+    schedulePreview
+  );
+}
+
+// Only persist timetable fields. Attendance and free text stay in memory.
+export function schedulePreview(lessons: Lesson[]): Lesson[] {
+  return lessons.map(
+    ({
+      eventId,
+      name,
+      teacher,
+      room,
+      teachingGroup,
+      start,
+      end,
+      date,
+      endDay,
+      eventColor,
+      category,
+      allDay,
+      status,
+    }) => ({
+      eventId,
+      name,
+      teacher,
+      room,
+      teachingGroup,
+      start,
+      end,
+      date,
+      endDay,
+      eventColor,
+      category,
+      allDay,
+      status,
+    })
+  );
 }
 
 /**

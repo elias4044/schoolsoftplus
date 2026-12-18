@@ -4,13 +4,23 @@ import type { CSSProperties, FormEvent } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { motion } from 'framer-motion';
-import { BookOpen, CalendarDays, Pencil, Plus, Trash2 } from 'lucide-react';
+import {
+  BookOpen,
+  CalendarDays,
+  CircleCheck,
+  CircleMinus,
+  ClipboardList,
+  Pencil,
+  Plus,
+  Trash2,
+} from 'lucide-react';
 
 import { apiFetch } from '@/lib/api-client';
 import { schoolDay, schoolMidnight, weekdays, type Weekday } from '@/lib/event-series';
 import {
   buildCalendarDay,
   offsetDay,
+  scheduleStatus,
   schoolCalendarItem,
   type CalendarItem,
   type TimeSlot,
@@ -69,6 +79,7 @@ function itemTime(item: CalendarItem) {
 }
 
 function color(item: CalendarItem) {
+  if (item.cancelled) return 'var(--destructive)';
   const fallback =
     item.kind === 'event'
       ? 'var(--chart-3)'
@@ -94,6 +105,76 @@ function ItemIcon({ item }: { item: CalendarItem }) {
   );
 }
 
+function LessonStatus({
+  item,
+  compact = false,
+  expanded = false,
+}: {
+  item: CalendarItem;
+  compact?: boolean;
+  expanded?: boolean;
+}) {
+  const label = expanded && !item.cancelled ? item.attendance?.name : scheduleStatus(item);
+  if (!label) return null;
+  const present = ['present', 'närvarande'].includes(label.toLowerCase());
+  const Icon = item.cancelled ? CircleMinus : present ? CircleCheck : ClipboardList;
+  return (
+    <span
+      title={label}
+      className={cn(
+        'inline-flex min-w-0 items-center gap-1 text-[11px] leading-[14px] font-medium',
+        compact && 'shrink-0',
+        item.cancelled
+          ? 'text-destructive'
+          : present
+            ? 'text-emerald-700 dark:text-emerald-400'
+            : 'text-foreground'
+      )}
+    >
+      <Icon aria-hidden className="size-3 shrink-0" />
+      <span className={compact ? 'sr-only' : 'wrap-anywhere'}>{label}</span>
+    </span>
+  );
+}
+
+function LessonDetails({ item }: { item: CalendarItem }) {
+  const record = item.attendance;
+  return (
+    <>
+      {item.lessonDescription && (
+        <p className="wrap-anywhere whitespace-pre-wrap">{item.lessonDescription}</p>
+      )}
+      {item.cancelled ? (
+        <div className="bg-destructive/10 flex items-center rounded-lg px-3 py-2">
+          <LessonStatus item={item} />
+        </div>
+      ) : record ? (
+        <div className="bg-overlay space-y-2 rounded-lg p-3 text-xs wrap-anywhere">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-muted-foreground">Attendance</span>
+            <LessonStatus item={item} expanded />
+          </div>
+          {record.absence !== undefined && (record.absence > 0 || record.reason) && (
+            <p>{record.absence} min absent</p>
+          )}
+          {record.reason && (
+            <p>
+              <span className="text-muted-foreground">Reason · </span>
+              {record.reason}
+            </p>
+          )}
+          {record.comment && (
+            <p className="whitespace-pre-wrap">
+              <span className="text-muted-foreground">Comment · </span>
+              {record.comment}
+            </p>
+          )}
+        </div>
+      ) : null}
+    </>
+  );
+}
+
 function ItemRow({
   items,
   now,
@@ -107,7 +188,8 @@ function ItemRow({
   showTime?: boolean;
   onOpen: OpenItems;
 }) {
-  const [item] = items;
+  const item = items.find((entry) => !entry.cancelled) ?? items[0];
+  const cancelledCount = items.filter((entry) => entry.cancelled).length;
   const more = items.length - 1;
   return (
     <button
@@ -121,7 +203,13 @@ function ItemRow({
       <ItemIcon item={item} />
       <span className={cn('min-w-0 flex-1', past && 'opacity-75')}>
         <span className="flex items-center justify-between gap-1">
-          <span className="truncate text-sm leading-tight font-medium" title={item.title}>
+          <span
+            className={cn(
+              'truncate text-sm leading-tight font-medium',
+              item.cancelled && 'line-through'
+            )}
+            title={item.title}
+          >
             {item.title}
           </span>
           {more > 0 && (
@@ -144,6 +232,14 @@ function ItemRow({
             ]
               .filter(Boolean)
               .join(' · ')}
+          </span>
+        )}
+        {(scheduleStatus(item) || cancelledCount > 0) && (
+          <span className="mt-1 flex flex-wrap items-center gap-x-2">
+            {(!more || !item.cancelled) && <LessonStatus item={item} />}
+            {more > 0 && cancelledCount > 0 && (
+              <span className="text-destructive text-[11px]">{cancelledCount} cancelled</span>
+            )}
           </span>
         )}
         {item.detail && (
@@ -170,7 +266,7 @@ function DayCard({
   return (
     <section
       className={cn(
-        'min-w-0 rounded-xl border motion-safe:animate-in motion-safe:fade-in motion-safe:duration-150',
+        'motion-safe:animate-in motion-safe:fade-in min-w-0 rounded-xl border motion-safe:duration-150',
         day.today ? 'today-card' : 'card-base'
       )}
     >
@@ -212,7 +308,12 @@ function DayCard({
               key={`${slot.start}-${slot.end}`}
               items={slot.items}
               showTime
-              now={day.today && minutes >= toMinutes(slot.start) && minutes < end}
+              now={
+                day.today &&
+                minutes >= toMinutes(slot.start) &&
+                minutes < end &&
+                slot.items.some((item) => !item.cancelled)
+              }
               past={day.today && minutes >= end}
               onOpen={onOpen}
             />
@@ -458,7 +559,7 @@ function TimeBlock({
   const visible = slot.items.slice(0, itemLines);
   const hiddenCount = slot.items.length - visible.length;
   const label = `${times}\n${slot.items
-    .map((item) => [item.title, item.detail].filter(Boolean).join(' · '))
+    .map((item) => [item.title, scheduleStatus(item), item.detail].filter(Boolean).join(' · '))
     .join('\n')}`;
 
   return (
@@ -490,7 +591,7 @@ function TimeBlock({
         {visible.map((item, index) => {
           const detail =
             item.kind === 'lesson'
-              ? item.detail
+              ? [scheduleStatus(item), item.detail].filter(Boolean).join(' · ')
               : [item.label, item.detail].filter(Boolean).join(' · ');
           return (
             <span
@@ -509,7 +610,15 @@ function TimeBlock({
               }
             >
               <span className="flex items-center justify-between gap-1">
-                <span className="min-w-0 truncate font-semibold">{item.title}</span>
+                <span
+                  className={cn(
+                    'min-w-0 flex-1 truncate font-semibold',
+                    item.cancelled && 'line-through'
+                  )}
+                >
+                  {item.title}
+                </span>
+                <LessonStatus item={item} compact />
                 {index === 0 && hiddenCount > 0 && (
                   <span className="text-muted-foreground shrink-0 text-[11px] tabular-nums">
                     +{hiddenCount}
@@ -614,8 +723,9 @@ export function CalendarItemDialog({
               </div>
             )}
             <p className="text-muted-foreground">
-              {[item.label, item.detail].filter(Boolean).join(' · ')}
+              {[item.label, item.detail, item.teachingGroup].filter(Boolean).join(' · ')}
             </p>
+            {item.kind === 'lesson' && <LessonDetails item={item} />}
             {item.series && (
               <p className="text-muted-foreground text-xs">
                 Every{' '}

@@ -6,7 +6,13 @@ import { ArrowUpRight, Clock3, MapPin } from 'lucide-react';
 
 import { readCache, useCachedResource } from '@/lib/cache';
 import { fetchSchedule, scheduleKey } from '@/lib/cache/schedule';
-import { getWeekBounds, localDateKey, toMinutes, type Lesson } from '@/lib/schedule-utils';
+import {
+  getWeekBounds,
+  isCancelled,
+  localDateKey,
+  toMinutes,
+  type Lesson,
+} from '@/lib/schedule-utils';
 import type { WidgetSize } from '@/lib/widgets/types';
 
 import { WidgetContent, WidgetRow, WidgetTag } from './WidgetContent';
@@ -50,14 +56,15 @@ export default function ScheduleWidget({ size }: { size: WidgetSize }) {
       {(lessons) => {
         const today = lessons.filter((lesson) => lesson.date === date);
         if (!today.length) return null;
-        const remaining = today.filter((lesson) => lesson.end > time);
+        const scheduled = today.filter((lesson) => !isCancelled(lesson));
+        const remaining = scheduled.filter((lesson) => lesson.end > time);
         const visible = compact && remaining.length ? remaining : today;
         return (
           <>
             {!compact && (
               <div className="widgetToolbar">
                 <span>
-                  {today.length} {today.length === 1 ? 'lesson' : 'lessons'}
+                  {scheduled.length} {scheduled.length === 1 ? 'lesson' : 'lessons'}
                 </span>
                 <span>
                   {remaining.length ? `${remaining.length} left today` : 'School day finished'}
@@ -65,7 +72,7 @@ export default function ScheduleWidget({ size }: { size: WidgetSize }) {
               </div>
             )}
             {visible.map((lesson) => {
-              const active = lesson.start <= time && time < lesson.end;
+              const active = !isCancelled(lesson) && lesson.start <= time && time < lesson.end;
               return (
                 <WidgetRow
                   key={lesson.eventId}
@@ -77,7 +84,13 @@ export default function ScheduleWidget({ size }: { size: WidgetSize }) {
                     </span>
                   }
                   detail={[lesson.room, lesson.teacher].filter(Boolean).join(' / ')}
-                  aside={active ? <WidgetTag active>Now</WidgetTag> : undefined}
+                  aside={
+                    isCancelled(lesson) ? (
+                      <WidgetTag>Cancelled</WidgetTag>
+                    ) : active ? (
+                      <WidgetTag active>Now</WidgetTag>
+                    ) : undefined
+                  }
                 />
               );
             })}
@@ -94,8 +107,8 @@ export function NextLessonWidget() {
     <WidgetContent resource={resource} empty="No more lessons on this week's timetable.">
       {(lessons) => {
         const lesson =
-          lessons.find((entry) => entry.date === date && entry.end > time) ??
-          lessons.find((entry) => entry.date > date);
+          lessons.find((entry) => !isCancelled(entry) && entry.date === date && entry.end > time) ??
+          lessons.find((entry) => !isCancelled(entry) && entry.date > date);
         if (!lesson) return null;
         const active = lesson.date === date && lesson.start <= time;
         const day =

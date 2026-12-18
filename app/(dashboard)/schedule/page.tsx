@@ -122,14 +122,18 @@ export default function SchedulePage() {
   const lessons = useCachedResource(scheduleKey(week, classId), () => fetchSchedule(week, classId));
   const events = useCalendar('events', dates, personal);
   const refreshEvents = events.refresh;
+  const refreshLessons = lessons.refresh;
   useEffect(() => {
     if (!personal) return;
     const onVisible = () => {
-      if (document.visibilityState === 'visible') refreshEvents();
+      if (document.visibilityState === 'visible') {
+        refreshEvents();
+        refreshLessons();
+      }
     };
     document.addEventListener('visibilitychange', onVisible);
     return () => document.removeEventListener('visibilitychange', onVisible);
-  }, [personal, refreshEvents]);
+  }, [personal, refreshEvents, refreshLessons]);
 
   const coursework = useCalendar('coursework', dates, personal);
   const assignments = useCalendar('assignments', dates, personal);
@@ -223,6 +227,7 @@ export default function SchedulePage() {
   const visibleItems = items.filter(
     (item) => item.startDay <= days[days.length - 1].key && item.endDay >= start
   );
+  const cancelledCount = visibleItems.filter((item) => item.cancelled).length;
   const lessonCount = visibleItems.filter((item) => item.kind === 'lesson').length;
   const eventCount = visibleItems.filter((item) => item.kind === 'event').length;
   const courseworkCount = visibleItems.length - lessonCount - eventCount;
@@ -419,8 +424,12 @@ export default function SchedulePage() {
           <p className="text-muted-foreground mb-2 flex flex-wrap gap-x-3 text-xs" role="status">
             {lessonCount > 0 && (
               <span>
-                {lessonCount} {lessonCount === 1 ? 'lesson' : 'lessons'}
+                {lessonCount - cancelledCount}{' '}
+                {lessonCount - cancelledCount === 1 ? 'lesson' : 'lessons'}
               </span>
+            )}
+            {cancelledCount > 0 && (
+              <span className="text-destructive">{cancelledCount} cancelled</span>
             )}
             {eventCount > 0 && (
               <span>
