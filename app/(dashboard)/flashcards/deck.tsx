@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 
 import { apiFetch } from '@/lib/api-client';
+import { useRegisterCommandActions } from '@/lib/command-actions';
 import { progress, type Card, type Deck } from '@/lib/flashcards';
 import { Button } from '@/components/ui/button';
 import {
@@ -127,7 +128,13 @@ function Content({
   const stats = progress(cards, now);
   const due = cards.filter((c) => c.nextReview <= now);
   const [panel, open] = useState<Panel>(() =>
-    note ? 'ai' : review && due.length ? { mode: 'Review', cards: due } : null
+    note
+      ? 'ai'
+      : !review || !cards.length
+        ? null
+        : due.length
+          ? { mode: 'Review', cards: due }
+          : { mode: 'Practice', cards }
   );
   const [search, filter] = useState('');
   const [status, setStatus] = useState('all');
@@ -148,6 +155,84 @@ function Content({
         .join(' ')
         .toLowerCase()
         .includes(search.trim().toLowerCase())
+  );
+  const current = {
+    group: 'Current deck',
+    description: deck.title,
+    disabled: loading || action.busy,
+  };
+  useRegisterCommandActions(
+    'flashcards',
+    panel
+      ? []
+      : [
+          {
+            ...current,
+            id: 'add-card',
+            label: 'Add a new flashcard',
+            icon: Plus,
+            run: () => open('add'),
+          },
+          {
+            ...current,
+            id: 'generate-cards',
+            label: 'Generate flashcards with AI',
+            icon: Sparkles,
+            run: () => open('ai'),
+          },
+          {
+            ...current,
+            id: 'edit-deck',
+            label: 'Edit deck',
+            icon: PenLine,
+            run: () => open('edit'),
+          },
+          {
+            ...current,
+            id: 'share-deck',
+            label: 'Share deck in Messages',
+            icon: Share2,
+            run: () => open('share'),
+          },
+          {
+            ...current,
+            id: 'import-cards',
+            label: 'Import cards',
+            keywords: 'spreadsheet csv json',
+            icon: Upload,
+            run: () => open('import'),
+          },
+          ...(visible.length
+            ? [
+                {
+                  ...current,
+                  id: 'export-cards',
+                  label: 'Export ' + visible.length + ' visible cards as JSON',
+                  icon: Download,
+                  run: () => exportCards(deck, visible),
+                },
+                {
+                  ...current,
+                  id: 'practice-cards',
+                  label: 'Practice visible cards',
+                  icon: BookOpen,
+                  run: () => open('practice'),
+                },
+              ]
+            : []),
+          ...(due.length
+            ? [
+                {
+                  ...current,
+                  id: 'study-current',
+                  label: 'Review ' + due.length + ' due cards',
+                  keywords: 'study current deck',
+                  icon: Play,
+                  run: () => open({ mode: 'Review', cards: due }),
+                },
+              ]
+            : []),
+        ]
   );
   function close() {
     open(null);

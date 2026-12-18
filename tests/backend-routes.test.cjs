@@ -354,6 +354,23 @@ function loadRoute(route, authenticated = true, overrides = {}) {
   })(`app/api/${route}/route.ts`);
 }
 
+test('palette note summaries return only display fields and leave full notes intact', async () => {
+  const summary = { id: 'note', title: 'Swedish verbs', status: 'draft', updatedAt: 123 };
+  const note = { ...summary, content: 'Private text', shareToken: 'secret', userId: 'first.last' };
+  const { GET } = loadRoute('notes', true, {
+    '@/app/api/lib/notesDb': {
+      getNotesByUser: async (userId) => {
+        assert.equal(userId, note.userId);
+        return [note];
+      },
+    },
+  });
+  const result = await GET(new NextRequest('http://localhost/api/notes?summary=1'));
+  assert.deepEqual((await result.json()).notes, [summary]);
+  const full = await GET(new NextRequest('http://localhost/api/notes'));
+  assert.deepEqual((await full.json()).notes, [note]);
+});
+
 test('dashboard reads the current Stockholm school week and forwards each resource independently', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: new Date('2024-12-29T23:30:00Z') });
   const calls = [];

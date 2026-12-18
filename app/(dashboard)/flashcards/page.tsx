@@ -8,6 +8,7 @@ import { ArrowRight, Layers, Loader2, Plus, RefreshCw, Search } from 'lucide-rea
 import type { Deck, Progress } from '@/lib/flashcards';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { PageCommand } from '@/components/page-command';
 
 import { Choice, ErrorText, useResource } from './controls';
 import { DeckView } from './deck';
@@ -44,6 +45,7 @@ function Library({ note }: { note: string }) {
   }
   return (
     <>
+      <PageCommand actions={{ new: () => create(true) }} />
       <header className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-3xl font-semibold tracking-tight">Flashcards</h1>
         <div className="flex gap-2">

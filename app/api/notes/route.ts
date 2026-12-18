@@ -11,6 +11,12 @@ export const GET = withValidation(async function GET(req: NextRequest) {
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
   const notes = await getNotesByUser(userId);
+  if (req.nextUrl.searchParams.get('summary') === '1') {
+    return NextResponse.json({
+      success: true,
+      notes: notes.map(({ id, title, status, updatedAt }) => ({ id, title, status, updatedAt })),
+    });
+  }
   return NextResponse.json({ success: true, notes });
 });
 

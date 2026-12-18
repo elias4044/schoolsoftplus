@@ -7,7 +7,7 @@ import { Command as CommandPrimitive, useCommandState } from 'cmdk';
 import { Search, X } from 'lucide-react';
 
 import { cn } from '@/lib/utils';
-import { menuIconButtonClassName, menuItemClassName } from '@/components/ui/menu-styles';
+import { menuIconButtonClassName, menuItemBaseClassName } from '@/components/ui/menu-styles';
 
 const Command = React.forwardRef<
   React.ElementRef<typeof CommandPrimitive>,
@@ -163,7 +163,7 @@ const CommandItem = React.forwardRef<
   <CommandPrimitive.Item
     ref={ref}
     className={cn(
-      menuItemClassName,
+      menuItemBaseClassName,
       'data-[selected=true]:bg-accent data-[selected=true]:text-foreground data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50',
       className
     )}

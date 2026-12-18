@@ -46,6 +46,7 @@ import {
   type Subject,
 } from '@/lib/cache/subjects';
 import { useCommandActions } from '@/lib/command-actions';
+import { createDraftNote } from '@/lib/create-draft-note';
 import { useNotificationCenter } from '@/lib/notification-context';
 import { THEMES, useAppTheme, type AccentColor } from '@/lib/theme-context';
 import {
@@ -58,6 +59,7 @@ import {
   CommandSeparator,
   CommandShortcut,
 } from '@/components/ui/command';
+import { StudyCommands, type StudyView } from '@/components/study-commands';
 
 export const COMMAND_PALETTE_EVENT = 'ssp:open-command-palette';
 
@@ -159,7 +161,12 @@ function SubjectCommands({
 export function CommandPalette({ onAiOpen, onChangelogOpen }: CommandPaletteProps) {
   const [open, setIsOpen] = React.useState(false);
   const [search, setSearch] = React.useState('');
-  const [subView, setSubView] = React.useState<'main' | 'themes' | 'accents' | 'subjects'>('main');
+  const [subView, setSubView] = React.useState<
+    'main' | 'themes' | 'accents' | 'subjects' | StudyView
+  >('main');
+  const studyView =
+    subView === 'notes' || subView === 'decks' || subView === 'study' ? subView : null;
+  const creatingNote = React.useRef(false);
   const inputRef = React.useRef<HTMLInputElement>(null);
   const router = useRouter();
   const { session, logout } = useAuth();
@@ -228,6 +235,19 @@ export function CommandPalette({ onAiOpen, onChangelogOpen }: CommandPaletteProp
     [setOpen]
   );
 
+  async function newNote() {
+    if (creatingNote.current) return;
+    creatingNote.current = true;
+    try {
+      const { note } = await createDraftNote();
+      router.push('/notes?id=' + encodeURIComponent(note.id));
+    } catch {
+      notificationCenter.error('Could not create note', 'Please try again.');
+    } finally {
+      creatingNote.current = false;
+    }
+  }
+
   const handleCopyLink = React.useCallback(() => {
     if (typeof window !== 'undefined') {
       navigator.clipboard.writeText(window.location.href);
@@ -273,7 +293,11 @@ export function CommandPalette({ onAiOpen, onChangelogOpen }: CommandPaletteProp
                 ? 'Search accent colors (e.g. Violet, Sky, Emerald)...'
                 : subView === 'subjects'
                   ? 'Subject or teacher'
-                  : 'Search pages, subjects and actions…'
+                  : studyView
+                    ? studyView === 'notes'
+                      ? 'Find a note'
+                      : 'Find a deck'
+                    : 'Search pages, notes, decks and actions…'
           }
           className="pr-12"
           wrapperClassName="min-w-0 flex-1"
@@ -281,7 +305,7 @@ export function CommandPalette({ onAiOpen, onChangelogOpen }: CommandPaletteProp
       </div>
 
       <CommandList>
-        {subView !== 'subjects' && (
+        {subView !== 'subjects' && !studyView && (
           <CommandEmpty>
             <div className="flex flex-col items-center justify-center py-6 text-center">
               <Search className="text-muted-foreground/40 mb-2 h-8 w-8 stroke-[1.5]" />
@@ -302,6 +326,17 @@ export function CommandPalette({ onAiOpen, onChangelogOpen }: CommandPaletteProp
           />
         )}
 
+        {open &&
+          session &&
+          (studyView || (subView === 'main' && search.trim().length >= 2)) &&
+          (studyView ? [studyView] : (['notes', 'decks'] as const)).map((view) => (
+            <StudyCommands
+              key={session.userId + view}
+              view={view}
+              browse={!!studyView}
+              navigate={(href) => runCommand(() => router.push(href))}
+            />
+          ))}
         {/*  THEMES SUBVIEW  */}
         {subView === 'themes' && (
           <CommandGroup heading="Select Theme Preset">
@@ -382,7 +417,7 @@ export function CommandPalette({ onAiOpen, onChangelogOpen }: CommandPaletteProp
                   .map((action) => (
                     <CommandItem
                       key={action.id}
-                      value={`${action.id} ${action.label} ${action.keywords ?? ''} ${action.description ?? ''}`}
+                      value={`${action.id} ${action.label} ${action.keywords ?? ''} ${action.group === 'Notes' || action.group === 'Current deck' ? '' : (action.description ?? '')}`}
                       disabled={action.disabled}
                       onSelect={() => runCommand(action.run)}
                     >
@@ -399,6 +434,82 @@ export function CommandPalette({ onAiOpen, onChangelogOpen }: CommandPaletteProp
                   ))}
               </CommandGroup>
             ))}
+            <CommandGroup heading="Create">
+              {!contextualActions.some((action) => action.id === 'new-note') && (
+                <CommandItem
+                  value="new note create draft write memo"
+                  onSelect={() => runCommand(newNote)}
+                >
+                  <Plus /> Create new note
+                </CommandItem>
+              )}
+              {[
+                {
+                  label: 'New flashcard deck',
+                  keywords: 'create study cards',
+                  icon: Layers,
+                  href: '/flashcards?action=new',
+                },
+                {
+                  label: 'New schedule event',
+                  keywords: 'add create calendar appointment',
+                  icon: CalendarDays,
+                  href: '/schedule?action=event',
+                },
+                {
+                  label: 'New countdown',
+                  keywords: 'create timer deadline',
+                  icon: Timer,
+                  href: '/countdown?action=new',
+                },
+              ].map(({ label, keywords, icon: Icon, href }) => (
+                <CommandItem
+                  key={href}
+                  value={label}
+                  keywords={[keywords]}
+                  onSelect={() => runCommand(() => router.push(href))}
+                >
+                  <Icon /> {label}
+                </CommandItem>
+              ))}
+            </CommandGroup>
+            <CommandGroup heading="Study">
+              {(
+                [
+                  {
+                    view: 'notes',
+                    label: 'Open a note',
+                    keywords: 'browse find search notebook',
+                    icon: StickyNote,
+                  },
+                  {
+                    view: 'decks',
+                    label: 'Open a flashcard deck',
+                    keywords: 'browse find search cards',
+                    icon: Layers,
+                  },
+                  {
+                    view: 'study',
+                    label: 'Study a deck',
+                    keywords: 'review practice flashcards quiz',
+                    icon: BookOpen,
+                  },
+                ] as const
+              ).map(({ view, label, keywords, icon: Icon }) => (
+                <CommandItem
+                  key={view}
+                  value={label}
+                  keywords={[keywords]}
+                  onSelect={() => {
+                    setSubView(view);
+                    setSearch('');
+                    inputRef.current?.focus();
+                  }}
+                >
+                  <Icon /> {label} <ChevronRight className="ml-auto" />
+                </CommandItem>
+              ))}
+            </CommandGroup>
             {/* Universal Page Navigation */}
             <CommandGroup heading="Navigation">
               <CommandItem
@@ -699,19 +810,6 @@ export function CommandPalette({ onAiOpen, onChangelogOpen }: CommandPaletteProp
               </CommandItem>
 
               <CommandItem
-                value="new note create write memo"
-                onSelect={() => runCommand(() => router.push('/notes?new=true'))}
-              >
-                <div className="bg-muted/80 text-foreground flex size-7 items-center justify-center rounded-lg">
-                  <Plus className="h-4 w-4" />
-                </div>
-                <div className="flex min-w-0 flex-col">
-                  <span className="font-medium">Create New Note</span>
-                  <span className="text-muted-foreground text-xs">Draft a personal study note</span>
-                </div>
-              </CommandItem>
-
-              <CommandItem
                 value="compose message send chat teacher student"
                 onSelect={() => runCommand(() => router.push('/messages?compose=true'))}
               >
@@ -726,6 +824,12 @@ export function CommandPalette({ onAiOpen, onChangelogOpen }: CommandPaletteProp
                 </div>
               </CommandItem>
 
+              <CommandItem
+                value="export schedule calendar ics download"
+                onSelect={() => runCommand(() => router.push('/schedule?action=export'))}
+              >
+                <CalendarDays /> Export personal calendar
+              </CommandItem>
               <CommandItem
                 value="print schedule export pdf timetable"
                 onSelect={() => runCommand(() => router.push('/schedule?print=true'))}
