@@ -90,7 +90,9 @@ function SubjectCommands({
   browse,
   search,
   onSelect,
+  onSpace,
 }: {
+  onSpace: (id: Subject['id']) => void;
   browse: boolean;
   search: string;
   onSelect: (id: Subject['id']) => void;
@@ -154,6 +156,20 @@ function SubjectCommands({
             );
           })}
       </CommandGroup>
+      {!browse && search.trim() && (
+        <CommandGroup heading="Spaces">
+          {data?.map((s) => (
+            <CommandItem
+              key={s.id}
+              value={'open space ' + s.subject + ' ' + s.id}
+              onSelect={() => onSpace(s.id)}
+            >
+              <BookOpen />
+              Open {s.subject} Space
+            </CommandItem>
+          ))}
+        </CommandGroup>
+      )}
     </>
   );
 }
@@ -322,6 +338,7 @@ export function CommandPalette({ onAiOpen, onChangelogOpen }: CommandPaletteProp
             key={subView}
             browse={subView === 'subjects'}
             search={search}
+            onSpace={(id) => runCommand(() => router.push('/spaces?subject=' + id))}
             onSelect={(id) => runCommand(() => router.push('/subjects/' + id))}
           />
         )}
@@ -576,6 +593,29 @@ export function CommandPalette({ onAiOpen, onChangelogOpen }: CommandPaletteProp
                 <CommandShortcut>Alt+4</CommandShortcut>
               </CommandItem>
 
+              <CommandItem
+                value="spaces subject board current lesson"
+                onSelect={() => runCommand(() => router.push('/spaces'))}
+              >
+                <BookOpen />
+                Spaces<CommandShortcut>Alt+S</CommandShortcut>
+              </CommandItem>
+              <CommandItem
+                value="quick capture reminder note task flashcard"
+                onSelect={() =>
+                  runCommand(() => window.dispatchEvent(new CustomEvent('spaces-capture')))
+                }
+              >
+                <BookOpen />
+                Quick capture
+              </CommandItem>
+              <CommandItem
+                value="resume space continue working"
+                onSelect={() => runCommand(() => router.push('/spaces?resume=1'))}
+              >
+                <BookOpen />
+                Continue working
+              </CommandItem>
               <CommandItem
                 value="subjects courses results assignments tests"
                 onSelect={() => runCommand(() => router.push('/subjects'))}

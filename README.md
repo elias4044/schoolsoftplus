@@ -73,6 +73,12 @@ SchoolSoft+ is an independent, open-source web app that gives your existing **Sc
 | **People search**         | Search any SchoolSoft+ user, view their profile, add friends                       |
 | **Referrals**             | Invite others to join SchoolSoft+ and join the leaderboard                         |
 
+### SchoolSoft+ Spaces
+
+Open **Spaces** from the sidebar or a scheduled lesson to work on a subject board. Link your existing notes and flashcard decks, arrange coursework and study tools, or use **Alt+J** to capture an idea from another dashboard page. Use topics to keep units separate and invite classmates to a separate project when you want to share material.
+
+See the [Spaces guide](docs/spaces.md) for controls, lesson matching, privacy, backups, setup and developer notes.
+
 ### AI & Productivity
 
 | Feature                     | Description                                                                                |

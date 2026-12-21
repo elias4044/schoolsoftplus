@@ -18,12 +18,13 @@ export function request<T>(url: string, data: unknown, method = 'POST') {
   });
 }
 
-export function useResource<T>(url: string) {
+export function useResource<T>(url: string, enabled = true) {
   const [data, setData] = useState<T>();
   const [error, setError] = useState('');
   const [version, setVersion] = useState(0);
   const [loading, setLoading] = useState(true);
   useEffect(() => {
+    if (!enabled) return;
     const controller = new AbortController();
     apiFetch<T>(url, { signal: controller.signal })
       .then((value) => {
@@ -36,7 +37,7 @@ export function useResource<T>(url: string) {
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [url, version]);
+  }, [url, version, enabled]);
   function refresh() {
     setError('');
     setLoading(true);
@@ -69,12 +70,14 @@ export function Modal({
   close,
   busy = false,
   wide = false,
+  dismissOutside = false,
 }: {
   title: string;
   children: ReactNode;
   close: () => void;
   busy?: boolean;
   wide?: boolean;
+  dismissOutside?: boolean;
 }) {
   const [trigger] = useState(() => document.activeElement);
   return (
@@ -92,7 +95,9 @@ export function Modal({
             trigger.focus();
           }
         }}
-        onPointerDownOutside={(e) => e.preventDefault()}
+        onPointerDownOutside={(e) => {
+          if (!dismissOutside || busy) e.preventDefault();
+        }}
         className={'grid-cols-1 ' + (wide ? 'max-w-2xl' : '')}
       >
         <DialogTitle className="pr-10 leading-tight wrap-anywhere">{title}</DialogTitle>

@@ -1,0 +1,373 @@
+.sc-shell {
+  position: relative;
+  isolation: isolate;
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  container-type: inline-size;
+  color: var(--foreground);
+  font-size: 14px;
+}
+.sc-canvas,
+.sc-world {
+  position: absolute;
+  inset: 0;
+  transform-origin: 0 0;
+}
+.sc-canvas {
+  overflow: clip;
+  touch-action: auto;
+  overscroll-behavior: contain;
+  background-image: radial-gradient(
+    color-mix(in srgb, var(--foreground) 15%, transparent) 1px,
+    transparent 1px
+  );
+  cursor: grab;
+}
+.sc-canvas:focus-visible {
+  outline: 2px solid var(--sc-accent);
+  outline-offset: -2px;
+}
+.sc-canvas.sc-compact {
+  overflow: auto;
+  touch-action: pan-y;
+  background-image: none;
+  cursor: default;
+}
+.sc-select {
+  cursor: crosshair;
+}
+.sc-world {
+  pointer-events: none;
+  isolation: isolate;
+}
+.sc-card,
+.sc-panel,
+.sc-dock,
+.sc-hint,
+.sc-map {
+  position: absolute;
+  border: 1px solid var(--border);
+  border-radius: var(--sc-radius);
+  background: var(--card);
+  color: var(--card-foreground);
+  box-shadow:
+    0 2px 4px #00000008,
+    0 6px 24px #0000000c;
+  pointer-events: auto;
+  cursor: default;
+}
+.sc-card {
+  display: flex;
+  flex-direction: column;
+  transition:
+    box-shadow 0.16s ease,
+    outline-color 0.16s;
+  outline: 2px solid transparent;
+}
+.sc-card[data-related='true'] {
+  outline-color: color-mix(in srgb, var(--sc-accent) 48%, transparent);
+}
+.sc-card[data-chosen='true'],
+.sc-card:focus-within {
+  outline-color: var(--sc-accent);
+  outline-offset: 2px;
+}
+.sc-card[data-moving='true'] {
+  box-shadow: 0 16px 38px #0002;
+  cursor: grabbing;
+}
+.sc-card > header,
+.sc-panel > div,
+.sc-panel > label,
+.sc-dock {
+  display: flex;
+  align-items: center;
+}
+.sc-card > header {
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+  padding: 0 5px;
+  height: 42px;
+  flex-shrink: 0;
+  gap: 2px;
+}
+.sc-card > header > svg {
+  color: var(--muted-foreground);
+  flex-shrink: 0;
+}
+.sc-card > header > input {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  border-radius: 5px;
+  padding: 4px;
+  cursor: text;
+  user-select: text;
+}
+.sc-body {
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 8px 14px 14px;
+  border-radius: 0 0 var(--sc-radius) var(--sc-radius);
+  touch-action: auto;
+}
+.sc-icon,
+.sc-port {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  color: var(--muted-foreground);
+}
+.sc-icon svg {
+  width: 16px;
+  height: 16px;
+}
+.sc-icon:hover,
+.sc-icon[aria-pressed='true'],
+.sc-panel > button:hover {
+  background: var(--muted);
+  color: var(--foreground);
+}
+.sc-shell :is(.sc-icon, .sc-panel > button, .sc-dock > button, .sc-port):enabled {
+  cursor: pointer;
+}
+.sc-shell :is(.sc-icon, .sc-panel > button):disabled {
+  opacity: 0.5;
+}
+.sc-size,
+.sc-port {
+  position: absolute;
+  touch-action: none;
+  user-select: none;
+}
+.sc-n,
+.sc-s {
+  height: 10px;
+  left: 10px;
+  right: 10px;
+  cursor: ns-resize;
+}
+.sc-n {
+  top: -5px;
+}
+.sc-s {
+  bottom: -5px;
+}
+.sc-w,
+.sc-e {
+  width: 10px;
+  top: 10px;
+  bottom: 10px;
+  cursor: ew-resize;
+}
+.sc-w {
+  left: -5px;
+}
+.sc-e {
+  right: -5px;
+}
+.sc-ne,
+.sc-se,
+.sc-nw,
+.sc-sw {
+  width: 18px;
+  height: 18px;
+  cursor: nwse-resize;
+}
+.sc-ne,
+.sc-sw {
+  cursor: nesw-resize;
+}
+.sc-ne,
+.sc-nw {
+  top: -6px;
+}
+.sc-se,
+.sc-sw {
+  bottom: -6px;
+}
+.sc-ne,
+.sc-se {
+  right: -6px;
+}
+.sc-nw,
+.sc-sw {
+  left: -6px;
+}
+.sc-se:after {
+  content: '';
+  position: absolute;
+  inset: 2px 6px 6px 2px;
+  border-right: 2px solid var(--border-strong);
+  border-bottom: 2px solid var(--border-strong);
+  border-radius: 0 0 5px;
+}
+.sc-port {
+  top: 50%;
+  right: 0;
+  transform: translate(50%, -50%);
+  border-radius: 50%;
+  height: 26px;
+  width: 26px;
+  background: var(--card);
+  color: var(--sc-accent);
+  border: 1px solid;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.sc-card:hover .sc-port,
+.sc-card:focus-within .sc-port,
+.sc-card[data-chosen='true'] .sc-port {
+  opacity: 1;
+}
+.sc-lines {
+  position: absolute;
+  overflow: visible;
+}
+.sc-lines g {
+  cursor: pointer;
+  transition: opacity 0.2s;
+}
+.sc-lines text {
+  font-size: 13px;
+  font-weight: 600;
+  paint-order: stroke;
+  stroke: var(--card);
+  stroke-width: 6px;
+  fill: var(--foreground);
+}
+.sc-hot path + path {
+  stroke-dasharray: 10 5;
+  animation: sc-flow 1s linear infinite;
+}
+@keyframes sc-flow {
+  to {
+    stroke-dashoffset: -30;
+  }
+}
+.sc-rect,
+.sc-guide {
+  position: absolute;
+  pointer-events: none;
+  background: var(--sc-accent);
+  z-index: 99999;
+}
+.sc-rect {
+  border: 1px solid var(--sc-accent);
+  background: color-mix(in srgb, var(--sc-accent) 12%, transparent);
+}
+.sc-map {
+  right: 12px;
+  bottom: 12px;
+  width: 148px;
+  height: 100px;
+  padding: 6px;
+  cursor: crosshair;
+}
+.sc-dock,
+.sc-hint {
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%);
+  padding: 4px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.sc-dock > button {
+  min-width: 36px;
+  height: 36px;
+}
+.sc-hint {
+  bottom: 68px;
+  padding: 8px 14px;
+}
+.sc-panel {
+  width: min(260px, calc(100% - 12px));
+  max-height: min(396px, calc(100% - 12px));
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 6px;
+  background: var(--popover);
+  color: var(--popover-foreground);
+  box-shadow: 0 12px 40px #0002;
+}
+.sc-panel.sc-centered {
+  bottom: 66px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+.sc-panel > button,
+.sc-panel > input,
+.sc-panel > strong,
+.sc-panel > p {
+  display: block;
+  width: 100%;
+  padding: 9px 10px;
+  text-align: left;
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+.sc-panel > input {
+  border: 1px solid var(--border);
+}
+.sc-panel > div,
+.sc-panel > label {
+  justify-content: space-between;
+  padding: 6px 10px;
+}
+@container (max-width:620px) {
+  .sc-map {
+    bottom: 72px;
+    width: 106px;
+    height: 72px;
+  }
+  .sc-card > header {
+    gap: 0;
+  }
+  .sc-dock > button {
+    min-width: 34px;
+  }
+}
+@media (pointer: coarse) {
+  .sc-port {
+    opacity: 1;
+  }
+  .sc-icon {
+    height: 38px;
+  }
+  .sc-dock > button {
+    height: 42px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sc-card,
+  .sc-port,
+  .sc-lines g {
+    transition: none;
+  }
+  .sc-hot path + path {
+    animation: none;
+  }
+}
+
+.sc-surface {
+  position: absolute;
+  inset: 0;
+  touch-action: none;
+}
+.sc-lines g {
+  pointer-events: auto;
+}
+.sc-lines path + path {
+  pointer-events: stroke;
+}

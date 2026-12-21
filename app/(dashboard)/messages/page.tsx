@@ -1,7 +1,5 @@
 'use client';
 
-import { accountFetch, localAccountKey } from '@/lib/browser-accounts';
-
 import { FormEvent, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, MotionConfig, useReducedMotion } from 'framer-motion';
 import {
@@ -52,6 +50,7 @@ import {
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 
+import { accountFetch, localAccountKey } from '@/lib/browser-accounts';
 import { useCallContext } from '@/lib/call-context';
 import {
   downloadConversationTranscript,
@@ -1602,7 +1601,9 @@ export default function MessagesPage() {
     friendSearchRef.current = setTimeout(async () => {
       setFriendSearching(true);
       try {
-        const res = await accountFetch(`/api/users/search?q=${encodeURIComponent(friendSearchQuery)}`);
+        const res = await accountFetch(
+          `/api/users/search?q=${encodeURIComponent(friendSearchQuery)}`
+        );
         const data = await res.json();
         if (data.success) setFriendSearchResults(data.users);
       } finally {
@@ -2007,7 +2008,10 @@ export default function MessagesPage() {
         setImagePreview((current) => current ?? originalImage);
       }
       if (activeConvoIdRef.current !== optMsg.conversationId) {
-        sessionStorage.setItem(localAccountKey(getDraftKey(username, optMsg.conversationId)), originalDraft);
+        sessionStorage.setItem(
+          localAccountKey(getDraftKey(username, optMsg.conversationId)),
+          originalDraft
+        );
       } else {
         setSendError(
           error instanceof Error && error.name === 'TimeoutError'
@@ -5620,6 +5624,16 @@ function MobileActionSheet({
       onClick: () => {
         onReply();
         onClose();
+      },
+    },
+    {
+      icon: Copy,
+      label: 'Save to Space',
+      onClick: () => {
+        onClose();
+        window.dispatchEvent(
+          new CustomEvent('spaces-capture', { detail: { text: displayContent ?? msg.content } })
+        );
       },
     },
     { icon: copied ? Check : Copy, label: copied ? 'Copied!' : 'Copy', onClick: copy },

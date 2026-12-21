@@ -27,6 +27,15 @@ export interface WidgetMeta {
 }
 
 export const WIDGET_REGISTRY: Record<WidgetId, WidgetMeta> = {
+  spaces: {
+    id: 'spaces',
+    label: 'Current Space',
+    description: 'Continue working or capture a thought.',
+    icon: LayoutGrid,
+    defaultSize: '2x2',
+    allowedSizes: ['2x1', '2x2', '4x2'],
+    href: '/spaces',
+  },
   homework: {
     id: 'homework',
     href: '/subjects',

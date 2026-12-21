@@ -1,6 +1,7 @@
 'use client';
 
 import { useId } from 'react';
+import dynamic from 'next/dynamic';
 import {
   closestCenter,
   DndContext,
@@ -32,7 +33,12 @@ import ShortcutsWidget from './ShortcutsWidget';
 import WeatherWidget from './WeatherWidget';
 import { WidgetShell } from './WidgetShell';
 
+const CurrentSpace = dynamic(
+  () => import('@/components/spaces/Lessons').then((m) => m.CurrentSpace),
+  { ssr: false }
+);
 const WIDGET_COMPONENTS: Record<WidgetId, React.ComponentType<{ size: WidgetSize }>> = {
+  spaces: () => <CurrentSpace />,
   homework: HomeworkWidget,
   schedule: ScheduleWidget,
   notes: NotesWidget,

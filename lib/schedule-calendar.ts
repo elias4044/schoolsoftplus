@@ -14,8 +14,9 @@ export interface CalendarItem {
   end: string;
   allDay: boolean;
   color?: string;
-  detail?: string;
   teachingGroup?: string;
+  lessonSubject?: string;
+  detail?: string;
   cancelled?: boolean;
   attendance?: Lesson['attendance'];
   lessonDescription?: string;
@@ -87,6 +88,7 @@ export function lessonCalendarItem(lesson: Lesson): CalendarItem {
     cancelled: isCancelled(lesson),
     attendance: kind === 'lesson' && !isCancelled(lesson) ? lesson.attendance : undefined,
     lessonDescription: lesson.description !== lesson.name.trim() ? lesson.description : undefined,
+    ...(lesson.subject ? { lessonSubject: lesson.subject } : {}),
     label: kind === 'lesson' ? 'Lesson' : 'Event',
     startDay: lesson.date,
     endDay: lastDay(lesson.date, lesson.endDay ?? lesson.date, lesson.allDay ?? false, lesson.end),

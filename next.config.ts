@@ -39,7 +39,7 @@ const nextConfig: NextConfig = {
 
   serverExternalPackages: ['firebase-admin'],
 
-  allowedDevOrigins: ['192.168.1.144'],
+  allowedDevOrigins: ['192.168.1.144', '100.67.234.18'],
 
   // Compress responses
   compress: true,

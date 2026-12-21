@@ -33,10 +33,16 @@ export const PUT = withValidation(async function PUT(
   const userId = await getAuthenticatedUserId(req);
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-  const body = (await readJsonObject(req)) as { title?: string; content?: string; status?: string };
+  const body = (await readJsonObject(req)) as {
+    title?: string;
+    content?: string;
+    status?: string;
+    subjectId?: number | null;
+  };
   validateFields(body, noteFields, true);
 
   const note = await updateNote(id, userId, {
+    ...(body.subjectId !== undefined && { subjectId: body.subjectId }),
     ...(body.title !== undefined && { title: body.title }),
     ...(body.content !== undefined && { content: body.content }),
     ...(body.status !== undefined && { status: body.status as 'draft' | 'published' | 'archived' }),

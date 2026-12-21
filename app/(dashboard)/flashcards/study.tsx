@@ -8,11 +8,28 @@ import { Input } from '@/components/ui/input';
 import { ErrorText, Modal, request, useAction } from './controls';
 
 export type Session = { cards: Card[]; mode: 'Review' | 'Practice' | 'Write'; reverse?: boolean };
+function Frame({ inline, ...props }: React.ComponentProps<typeof Modal> & { inline: boolean }) {
+  return inline ? (
+    <section className="grid min-w-0 gap-2">
+      <div className="flex items-center justify-between">
+        {props.title}
+        <Button variant="ghost" disabled={props.busy} onClick={props.close}>
+          Exit
+        </Button>
+      </div>
+      {props.children}
+    </section>
+  ) : (
+    <Modal {...props} />
+  );
+}
 export function Study({
+  inline = false,
   session,
   close,
   update,
 }: {
+  inline?: boolean;
   session: Session;
   close: () => void;
   update: (cards: Card[]) => void;
@@ -49,7 +66,8 @@ export function Study({
     });
   }
   return (
-    <Modal
+    <Frame
+      inline={inline}
       title={
         card ? mode + ' · ' + (results.length + 1) + ' of ' + queue.length : 'Session complete'
       }
@@ -61,7 +79,8 @@ export function Study({
         <div className="grid justify-items-center gap-5 py-5 text-center">
           <PartyPopper className="text-brand-strong size-12" />
           <p className="text-2xl font-semibold">
-            {queue.length - missed.length} of {queue.length} confident
+            {queue.length - missed.length} of {queue.length} confident (
+            {Math.round((100 * (queue.length - missed.length)) / queue.length)}% accuracy)
           </p>
           <p className="text-muted-foreground text-sm">
             {review ? 'Your review dates are saved.' : 'Practice leaves review dates unchanged.'}
@@ -104,42 +123,48 @@ export function Study({
           </div>
           <div
             key={card.id}
-            className="bg-card motion-safe:animate-in motion-safe:fade-in grid min-h-56 content-center justify-items-center gap-4 rounded-2xl border px-4 py-8 text-center shadow-sm"
+            style={{ transform: revealed ? 'rotateY(180deg)' : 'rotateY(0deg)' }}
+            className="bg-card motion-safe:animate-in motion-safe:fade-in grid min-h-56 content-center justify-items-center gap-4 rounded-2xl border px-4 py-8 text-center shadow-sm motion-safe:transition-transform motion-safe:duration-300"
             aria-live="polite"
           >
-            <span className="text-muted-foreground text-xs font-medium tracking-widest uppercase">
-              {session.reverse ? 'Answer' : 'Question'}
-            </span>
-            <p className="max-w-full text-xl font-semibold wrap-anywhere whitespace-pre-wrap sm:text-2xl">
-              {front || '—'}
-            </p>
-            {!revealed &&
-              card.hint &&
-              !session.reverse &&
-              (hint ? (
-                <p className="max-w-full text-sm wrap-anywhere">{card.hint}</p>
-              ) : (
-                <Button variant="ghost" onClick={() => showHint(true)}>
-                  <Lightbulb />
-                  Show hint
-                </Button>
-              ))}
-            {revealed && (
-              <div className="motion-safe:animate-in motion-safe:slide-in-from-bottom-2 grid w-full gap-3 border-t pt-5">
-                {writing && (
-                  <p className="text-sm wrap-anywhere">
-                    {answer.trim().normalize().toLowerCase() ===
-                    back.trim().normalize().toLowerCase()
-                      ? 'Exact match'
-                      : 'Your answer · ' + answer}
-                  </p>
-                )}
-                <span className="text-brand-strong text-xs font-medium tracking-widest uppercase">
-                  {session.reverse ? 'Question' : 'Answer'}
-                </span>
-                <p className="text-lg wrap-anywhere whitespace-pre-wrap">{back || '—'}</p>
-              </div>
-            )}
+            <div
+              className="grid w-full min-w-0 justify-items-center gap-3"
+              style={{ transform: revealed ? 'rotateY(180deg)' : 'none' }}
+            >
+              <span className="text-muted-foreground text-xs font-medium tracking-widest uppercase">
+                {session.reverse ? 'Answer' : 'Question'}
+              </span>
+              <p className="max-w-full text-xl font-semibold wrap-anywhere whitespace-pre-wrap sm:text-2xl">
+                {front || '—'}
+              </p>
+              {!revealed &&
+                card.hint &&
+                !session.reverse &&
+                (hint ? (
+                  <p className="max-w-full text-sm wrap-anywhere">{card.hint}</p>
+                ) : (
+                  <Button variant="ghost" onClick={() => showHint(true)}>
+                    <Lightbulb />
+                    Show hint
+                  </Button>
+                ))}
+              {revealed && (
+                <div className="motion-safe:animate-in motion-safe:slide-in-from-bottom-2 grid w-full gap-3 border-t pt-5">
+                  {writing && (
+                    <p className="text-sm wrap-anywhere">
+                      {answer.trim().normalize().toLowerCase() ===
+                      back.trim().normalize().toLowerCase()
+                        ? 'Exact match'
+                        : 'Your answer · ' + answer}
+                    </p>
+                  )}
+                  <span className="text-brand-strong text-xs font-medium tracking-widest uppercase">
+                    {session.reverse ? 'Question' : 'Answer'}
+                  </span>
+                  <p className="text-lg wrap-anywhere whitespace-pre-wrap">{back || '—'}</p>
+                </div>
+              )}
+            </div>
           </div>
           {writing && !revealed && (
             <Input
@@ -200,6 +225,6 @@ export function Study({
           </p>
         </div>
       )}
-    </Modal>
+    </Frame>
   );
 }

@@ -29,6 +29,11 @@ function createLoader(stubs = {}, env = process.env) {
         Buffer,
         URL,
         URLSearchParams,
+        TextEncoder,
+        TextDecoder,
+        // Request parsing and schema validation must share a JSON object prototype.
+        JSON,
+        Object,
         Headers,
         Date,
         process: { env },
@@ -36,6 +41,13 @@ function createLoader(stubs = {}, env = process.env) {
         Request,
         Response,
         AbortSignal,
+        setTimeout,
+        clearTimeout,
+        clearInterval,
+        localStorage: stubs.localStorage,
+        sessionStorage: stubs.sessionStorage,
+        navigator: { onLine: true },
+        fetch: stubs.fetch,
         console,
         require: (name) => {
           if (name in stubs) return stubs[name];
@@ -61,6 +73,7 @@ function createStore(initial = {}, { failCommit, retry = false } = {}) {
     id: ref.id,
     ref,
     exists: data.has(ref.path),
+    get: (key) => structuredClone(data.get(ref.path)?.[key]),
     data: () => structuredClone(data.get(ref.path)),
   });
   function collection(name, filters = [], max = Infinity, after = '') {
@@ -82,6 +95,14 @@ function createStore(initial = {}, { failCommit, retry = false } = {}) {
       },
       select: () => collection(name, filters, max, after),
       orderBy: () => collection(name, filters, max, after),
+      startAt: (lo) => ({
+        endAt: (hi) => ({
+          get: async () => {
+            const { docs } = await collection(name, filters, max, after).get();
+            return { docs: docs.filter((d) => d.id >= lo && d.id <= hi) };
+          },
+        }),
+      }),
       startAfter: (cursor) => collection(name, filters, max, cursor.ref.path),
       limit: (limit) => collection(name, filters, limit, after),
       async get() {
@@ -113,7 +134,8 @@ function createStore(initial = {}, { failCommit, retry = false } = {}) {
           writes = [];
           return callback({
             get: (target) => target.get(),
-            set: (ref, value) => writes.push(['set', ref.path, value]),
+            set: (ref, value, options) =>
+              writes.push([options?.merge ? 'update' : 'set', ref.path, value]),
             update: (ref, value) => writes.push(['update', ref.path, value]),
             delete: (ref) => writes.push(['delete', ref.path]),
           });
@@ -937,7 +959,9 @@ test('passkey challenges cannot be consumed twice', async () => {
       return result;
     },
   };
-  const api = createLoader({ './firebaseAdmin': { db, getDb: () => db } })('app/api/lib/passkeyDb.ts');
+  const api = createLoader({ './firebaseAdmin': { db, getDb: () => db } })(
+    'app/api/lib/passkeyDb.ts'
+  );
   assert.ok(await api.consumeChallenge('challenge'));
   assert.equal(await api.consumeChallenge('challenge'), null);
 });
@@ -968,7 +992,10 @@ function browserCookieJar(initial = {}) {
         ...init,
         headers: {
           ...init?.headers,
-          cookie: Array.from(values, ([name, value]) => `${name}=${encodeURIComponent(value)}`).join('; '),
+          cookie: Array.from(
+            values,
+            ([name, value]) => `${name}=${encodeURIComponent(value)}`
+          ).join('; '),
         },
       });
     },
@@ -998,7 +1025,9 @@ test('adding and switching accounts preserves legacy credentials and scopes refr
   login.cookies.set('ssp_jsessionid', 'new-session');
   login.cookies.set('ssp_ss_refresh_token', 'private-refresh');
   const signedIn = accounts.saveSignedInAccount(jar.request('/api/login'), login, {
-    school: 'school-b', username: 'new.account', userId: '2',
+    school: 'school-b',
+    username: 'new.account',
+    userId: '2',
   });
   const id = signedIn.cookies.get(ACTIVE_ACCOUNT_COOKIE).value;
   const refreshCookieName = accountCookieName(id, 'ssp_ss_refresh_token');
@@ -1006,7 +1035,10 @@ test('adding and switching accounts preserves legacy credentials and scopes refr
   assert.equal(signedIn.cookies.get(refreshCookieName).httpOnly, true);
   assert.equal(signedIn.cookies.get(refreshCookieName).path, '/api');
   jar.apply(signedIn);
-  assert.equal(accounts.getSessionCookie(jar.request('/api/session'), 'ssp_jsessionid'), 'new-session');
+  assert.equal(
+    accounts.getSessionCookie(jar.request('/api/session'), 'ssp_jsessionid'),
+    'new-session'
+  );
 
   const listed = await handlers.GET(jar.request('/api/accounts'));
   const listedBody = await listed.text();
@@ -1014,33 +1046,45 @@ test('adding and switching accounts preserves legacy credentials and scopes refr
   assert.doesNotMatch(listedBody, /private-refresh|old-session|new-session/);
 
   const pendingRequest = jar.request('/api/session');
-  const switched = await handlers.POST(jar.request('/api/accounts', {
-    method: 'POST',
-    headers: { 'x-ssp-account': id },
-    body: JSON.stringify({ id: 'legacy' }),
-  }));
+  const switched = await handlers.POST(
+    jar.request('/api/accounts', {
+      method: 'POST',
+      headers: { 'x-ssp-account': id },
+      body: JSON.stringify({ id: 'legacy' }),
+    })
+  );
   assert.equal(switched.status, 200);
   jar.apply(switched);
 
   const refresh = NextResponse.json({ success: true });
   refresh.cookies.set('ssp_jsessionid', 'new-session-renewed');
   jar.apply(accounts.scopeSessionCookies(refresh, accounts.activeAccount(pendingRequest)));
-  assert.equal(accounts.getSessionCookie(jar.request('/api/session'), 'ssp_jsessionid'), 'old-session');
+  assert.equal(
+    accounts.getSessionCookie(jar.request('/api/session'), 'ssp_jsessionid'),
+    'old-session'
+  );
 
-  const staleChange = await handlers.POST(jar.request('/api/accounts', {
-    method: 'POST',
-    headers: { 'x-ssp-account': id },
-    body: JSON.stringify({ id: 'legacy' }),
-  }));
+  const staleChange = await handlers.POST(
+    jar.request('/api/accounts', {
+      method: 'POST',
+      headers: { 'x-ssp-account': id },
+      body: JSON.stringify({ id: 'legacy' }),
+    })
+  );
   assert.equal(staleChange.status, 409);
 
-  const switchBack = await handlers.POST(jar.request('/api/accounts', {
-    method: 'POST',
-    headers: { 'x-ssp-account': 'legacy' },
-    body: JSON.stringify({ id }),
-  }));
+  const switchBack = await handlers.POST(
+    jar.request('/api/accounts', {
+      method: 'POST',
+      headers: { 'x-ssp-account': 'legacy' },
+      body: JSON.stringify({ id }),
+    })
+  );
   jar.apply(switchBack);
-  assert.equal(accounts.getSessionCookie(jar.request('/api/session'), 'ssp_jsessionid'), 'new-session-renewed');
+  assert.equal(
+    accounts.getSessionCookie(jar.request('/api/session'), 'ssp_jsessionid'),
+    'new-session-renewed'
+  );
 });
 
 test('signing out removes only the active account and late refreshes cannot revive it', async () => {
@@ -1053,9 +1097,13 @@ test('signing out removes only the active account and late refreshes cannot revi
   function signIn(userId) {
     const response = NextResponse.json({ success: true });
     response.cookies.set('ssp_jsessionid', 'session-' + userId);
-    jar.apply(accounts.saveSignedInAccount(jar.request('/api/login'), response, {
-      school: 'school', username: 'account-' + userId, userId,
-    }));
+    jar.apply(
+      accounts.saveSignedInAccount(jar.request('/api/login'), response, {
+        school: 'school',
+        username: 'account-' + userId,
+        userId,
+      })
+    );
   }
 
   signIn('1');
@@ -1069,10 +1117,16 @@ test('signing out removes only the active account and late refreshes cannot revi
 
   assert.equal(accounts.getSessionCookie(jar.request('/api/session'), 'ssp_jsessionid'), undefined);
   const saved = accounts.listSavedAccounts(jar.request('/api/accounts'));
-  assert.deepEqual(Array.from(saved, ({ userId }) => userId), ['1']);
-  const denied = await handlers.POST(jar.request('/api/accounts', {
-    method: 'POST', body: JSON.stringify({ id: removed }),
-  }));
+  assert.deepEqual(
+    Array.from(saved, ({ userId }) => userId),
+    ['1']
+  );
+  const denied = await handlers.POST(
+    jar.request('/api/accounts', {
+      method: 'POST',
+      body: JSON.stringify({ id: removed }),
+    })
+  );
   assert.equal(denied.status, 404);
 });
 
@@ -1085,13 +1139,18 @@ test('both browser login routes keep the selected public origin through the call
         makeState: () => 'state',
         exchangeCodeForToken: async () => ({ access_token: 'test-access' }),
         fetchSchoolsoftSession: async () => ({
-          username: 'test.user', userId: 42, firstName: 'Test', lastName: 'User',
+          username: 'test.user',
+          userId: 42,
+          firstName: 'Test',
+          lastName: 'User',
         }),
       },
       '@/app/api/auth/v2/lib': { applyAuthV2Cookies: () => {} },
       '@/app/api/lib/accountMigration': { ensureAccountMigration: async () => {} },
       '@/app/api/lib/loginStats': { recordLogin: async () => {} },
-      '@/app/api/lib/schoolsoftCookies': { requestSchoolsoftCookies: async () => ({ cookies: [] }) },
+      '@/app/api/lib/schoolsoftCookies': {
+        requestSchoolsoftCookies: async () => ({ cookies: [] }),
+      },
       '@/app/api/lib/statsHelper': { trackLoginEvent: () => {} },
     },
     { NODE_ENV: 'production', NEXT_PUBLIC_APP_URL: 'https://ssp.elias4044.com' }
@@ -1100,12 +1159,18 @@ test('both browser login routes keep the selected public origin through the call
   for (const [requestOrigin, headers, expected] of [
     ['https://ssp.elias4044.com', {}, 'https://ssp.elias4044.com'],
     ['https://ssp.e4044.com', {}, 'https://ssp.e4044.com'],
-    ['http://localhost:3000', { host: 'internal:3000', 'x-forwarded-host': 'ssp.e4044.com' }, 'https://ssp.e4044.com'],
+    [
+      'http://localhost:3000',
+      { host: 'internal:3000', 'x-forwarded-host': 'ssp.e4044.com' },
+      'https://ssp.e4044.com',
+    ],
     ['https://ssp.e4044.com', { 'x-forwarded-host': 'untrusted.test' }, 'https://ssp.e4044.com'],
   ]) {
     for (const path of ['initiate', 'initiate/external']) {
       const initiate = load(`app/api/auth/v2/${path}/route.ts`).GET;
-      const res = await initiate(new NextRequest(`${requestOrigin}/api/auth/v2/${path}?add=1`, { headers }));
+      const res = await initiate(
+        new NextRequest(`${requestOrigin}/api/auth/v2/${path}?add=1`, { headers })
+      );
       const upstream = new URL(res.headers.get('location'));
       const params = upstream.hash
         ? new URLSearchParams(upstream.hash.split('?')[1])
@@ -1123,9 +1188,11 @@ test('both browser login routes keep the selected public origin through the call
         ['code=code&state=state', '/dashboard'],
         ['error=access_denied', '/login'],
       ]) {
-        const result = await callback(new NextRequest(`${requestOrigin}/api/auth/v2/callback?${query}`, {
-          headers: { ...headers, cookie: `ssp_v2_pkce=${encodeURIComponent(pkce)}` },
-        }));
+        const result = await callback(
+          new NextRequest(`${requestOrigin}/api/auth/v2/callback?${query}`, {
+            headers: { ...headers, cookie: `ssp_v2_pkce=${encodeURIComponent(pkce)}` },
+          })
+        );
         const destination = new URL(result.headers.get('location'));
         assert.equal(destination.origin, expected);
         assert.equal(destination.pathname, expectedPath);
@@ -1136,20 +1203,41 @@ test('both browser login routes keep the selected public origin through the call
 });
 
 test('AuthV2 allows configured and local origins but ignores unknown production hosts', () => {
-  const production = createLoader({}, {
-    NODE_ENV: 'production', NEXT_PUBLIC_APP_URL: 'https://school.example',
-  })('app/api/auth/v2/origin.ts');
-  assert.equal(production.authV2Origin(new NextRequest('https://untrusted.test/a', {
-    headers: { host: 'untrusted.test', 'x-forwarded-host': 'untrusted.test' },
-  })), 'https://school.example');
-  assert.equal(production.authV2Origin(new NextRequest('http://internal/a', {
-    headers: { host: 'school.example' },
-  })), 'https://school.example');
+  const production = createLoader(
+    {},
+    {
+      NODE_ENV: 'production',
+      NEXT_PUBLIC_APP_URL: 'https://school.example',
+    }
+  )('app/api/auth/v2/origin.ts');
+  assert.equal(
+    production.authV2Origin(
+      new NextRequest('https://untrusted.test/a', {
+        headers: { host: 'untrusted.test', 'x-forwarded-host': 'untrusted.test' },
+      })
+    ),
+    'https://school.example'
+  );
+  assert.equal(
+    production.authV2Origin(
+      new NextRequest('http://internal/a', {
+        headers: { host: 'school.example' },
+      })
+    ),
+    'https://school.example'
+  );
 
-  const development = createLoader({}, {
-    NODE_ENV: 'development', NEXT_PUBLIC_APP_URL: 'https://ssp.elias4044.com',
-  })('app/api/auth/v2/origin.ts');
-  assert.equal(development.authV2Origin(new NextRequest('http://localhost:3000/a')), 'http://localhost:3000');
+  const development = createLoader(
+    {},
+    {
+      NODE_ENV: 'development',
+      NEXT_PUBLIC_APP_URL: 'https://ssp.elias4044.com',
+    }
+  )('app/api/auth/v2/origin.ts');
+  assert.equal(
+    development.authV2Origin(new NextRequest('http://localhost:3000/a')),
+    'http://localhost:3000'
+  );
 });
 
 test('calendar events use the ISO week endpoint and student creation payload', async () => {
@@ -1265,7 +1353,10 @@ function calendarApi(resource, api, db) {
     '@/app/api/lib/firebaseAdmin': { getDb: () => db },
     '@/app/api/lib/schoolsoft': {
       requireSession: async () => ({
-        school: 'engelska', userId: '123', cookieString: 'session', sessionData: {},
+        school: 'engelska',
+        userId: '123',
+        cookieString: 'session',
+        sessionData: {},
       }),
       createSchoolsoftClient: () => api,
     },
@@ -1623,4 +1714,439 @@ test('flashcard imports keep Unicode content and strip private fields', () => {
   assert.equal(clean.nextReview, undefined);
   assert.throws(() => parseImport('missing answer'));
   assert.throws(() => parseImport('[null]'));
+});
+
+test('Spaces enforce private ownership, project roles, version checks and deletion tombstones', async () => {
+  const id = 'group-' + crypto.randomUUID();
+  const { db, data } = createStore({
+    ['spaces_groups_v1/' + id]: {
+      members: { amy: 'owner', bob: 'editor', eve: 'viewer' },
+      history: [],
+    },
+  });
+  let user = 'amy';
+  const load = createLoader({
+    '../lib/firebaseAdmin': { getDb: () => db },
+    '../lib/authenticatedUser': { getAuthenticatedUserId: () => user },
+    './schoolsoft': { getRequestSession: () => null },
+    './accountCookies': { activeAccount: () => 'current', scopeSessionCookies: (r) => r },
+  });
+  const api = load('app/api/spaces/route.ts');
+  const board = { cards: [], topics: [], activity: [], edges: [], settings: {} };
+  const call = (method, key, version = 0, account = 'current') =>
+    api[method](
+      new NextRequest('https://localhost/api/spaces?id=' + key, {
+        method,
+        headers: { 'x-ssp-account': account, 'content-type': 'application/json' },
+        body: method === 'GET' ? undefined : JSON.stringify({ board, version }),
+      })
+    );
+  const createLesson = (version) =>
+    api.POST(
+      new NextRequest('https://localhost/api/spaces?id=43', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          lesson: '2026-12-18:3',
+          version,
+          title: 'Math',
+          content: 'example',
+        }),
+      })
+    );
+  assert.equal((await createLesson(0)).status, 200);
+  assert.equal((await createLesson(0)).status, 409);
+  assert.equal((await createLesson(1)).status, 200);
+  const notes = [...data.keys()].filter((k) => k.startsWith('notes_v2/'));
+  assert.equal(notes.length, 1);
+  assert.equal(
+    'notes_v2/' + JSON.parse(data.get('spaces_boards_v1/amy_43').json).cards[0].ref,
+    notes[0]
+  );
+  assert.equal((await call('PUT', '42')).status, 200);
+  assert.equal((await call('PUT', '42')).status, 409);
+  assert.equal((await call('GET', '42', 1, 'other')).status, 409);
+  user = 'bob';
+  assert.equal((await (await call('GET', '42')).json()).board, null);
+  assert.equal((await call('PUT', id)).status, 200);
+  assert.equal((await call('DELETE', id, 1)).status, 403);
+  user = 'eve';
+  assert.equal((await call('GET', id)).status, 200);
+  assert.equal((await call('PUT', id, 1)).status, 403);
+  delete data.get('spaces_groups_v1/' + id).members.eve;
+  assert.equal((await call('GET', id)).status, 403);
+  user = 'amy';
+  assert.equal((await call('DELETE', '42', 1)).status, 200);
+  assert.equal((await call('PUT', '42', 1)).status, 409);
+  user = null;
+  assert.equal((await call('GET', '42')).status, 401);
+});
+
+test('Spaces permissions apply to pending invites, comments, board patches, renames and removal', async () => {
+  const id = 'group-' + crypto.randomUUID();
+  const key = 'spaces_groups_v1/' + id;
+  const { db, data } = createStore({
+    [key]: {
+      name: 'Team',
+      members: { 1: 'owner', 2: 'editor' },
+      invites: { 3: 'editor' },
+      audience: ['1', '2', '3'],
+      history: [],
+      comments: [],
+    },
+    [key + '/presence/2']: { x: 0.2, y: 0.3, at: 1 },
+    'profiles_v1/2': { displayName: 'Two', bio: 'private' },
+  });
+  db.batch = () => ({
+    delete: (ref) => data.delete(ref.path),
+    update: (ref, value) => Object.assign(data.get(ref.path), value),
+    commit: async () => {},
+  });
+  db.getAll = (...args) => Promise.all(args.slice(0, -1).map((ref) => ref.get()));
+  let user = '1';
+  const load = createLoader({
+    '../lib/firebaseAdmin': { getDb: () => db },
+    '../../lib/firebaseAdmin': { getDb: () => db },
+    '../lib/authenticatedUser': { getAuthenticatedUserId: () => user },
+    './schoolsoft': { getRequestSession: () => null },
+    './accountCookies': { activeAccount: () => 'current', scopeSessionCookies: (r) => r },
+  });
+  const api = load('app/api/spaces/route.ts');
+  const groups = load('app/api/spaces/groups/route.ts');
+  const call = (handler, method, body, extra = '') =>
+    handler(
+      new NextRequest('https://localhost/api/spaces?id=' + id + extra, {
+        method,
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      })
+    );
+  const act = (action, params = {}) =>
+    call(groups.POST, 'POST', { action, id, ...params }).then((r) => r.status);
+  const card = { id: 'a', kind: 'sticky', title: 'Test' };
+  const board = { cards: [card], topics: [], activity: [], edges: [], settings: {} };
+  const patch = (version, item) =>
+    call(api.PATCH, 'PATCH', { version, changes: { cards: [item] } });
+  assert.equal((await call(api.PUT, 'PUT', { version: 0, board })).status, 200);
+  assert.equal(await act('presence', { x: 0, y: 0 }), 400);
+  assert.equal(await act('rename', { text: 'Science' }), 200);
+  assert.equal(data.get(key).name, 'Science');
+  assert.equal(await act('inviteRole', { target: '3', role: 'commenter' }), 200);
+  assert.equal(await act('role', { target: '2', role: 'owner' }), 400);
+  user = '2';
+  assert.equal(await act('rename', { text: 'Unauthorized' }), 403);
+  assert.equal(await act('role', { target: '3', role: 'editor' }), 403);
+  const details = await (await call(groups.GET, 'GET')).json();
+  assert.equal(details.names['2'], 'Two');
+  assert.equal(data.has(key + '/presence/2'), false);
+  assert.deepEqual(details.invites, {});
+  assert.equal((await patch(1, { ...card, ref: 'private' })).status, 400);
+  assert.equal((await patch(1, { ...card, text: 'Updated' })).status, 200);
+  assert.equal((await patch(1, card)).status, 409);
+  assert.equal((await (await call(api.GET, 'GET', undefined, '&since=2')).json()).unchanged, true);
+  user = '3';
+  assert.equal((await call(api.GET, 'GET')).status, 403);
+  assert.equal(await act('accept'), 200);
+  assert.equal(await act('comment', { text: 'Hello' }), 200);
+  assert.equal(
+    await act('deleteComment', { target: '3', text: String(data.get(key).comments[0].at) }),
+    200
+  );
+  assert.equal(data.get(key).comments.length, 0);
+  assert.equal((await patch(2, card)).status, 403);
+  user = '1';
+  assert.equal(await act('role', { target: '3', role: 'viewer' }), 200);
+  user = '3';
+  assert.equal(await act('comment', { text: 'blocked' }), 403);
+  user = '1';
+  assert.equal(await act('remove', { target: '3' }), 200);
+  assert.equal(await act('transfer', { target: '2' }), 200);
+  assert.equal(data.get(key).members['2'], 'owner');
+  assert.equal(data.get(key).members['1'], 'editor');
+  user = '3';
+  assert.equal((await call(api.GET, 'GET', undefined, '&since=2')).status, 403);
+});
+
+test('Spaces storage isolates R2 uploads, protects references, migrates and erases personal content', async () => {
+  const id = crypto.randomUUID();
+  const owner = require('node:crypto').createHash('sha256').update('11').digest('hex');
+  const path = 'space_files_v1/' + owner;
+  const chunk = path + '/chunks/' + id + '-0';
+  const { data, db } = createStore({
+    [path]: { files: [{ id, name: 'Old.txt', type: 'text/plain', size: 3 }] },
+    [chunk]: { bytes: Buffer.from('abc') },
+    'spaces_boards_v1/111_2': { json: '{}', version: 2 },
+    'spaces_boards_v1/group-sample': { json: '{}', version: 1 },
+    'notes_v2/separate': { userId: '11' },
+  });
+  db.getAll = async (...refs) => Promise.all(refs.map((ref) => ref.get()));
+  const objects = new Map();
+  let user = '11',
+    corrupt = false;
+  const load = createLoader(
+    {
+      '../lib/firebaseAdmin': { getDb: () => db },
+      '../../lib/firebaseAdmin': { getDb: () => db },
+      '../lib/authenticatedUser': { getAuthenticatedUserId: () => user },
+      './schoolsoft': { getRequestSession: () => null },
+      './accountCookies': { activeAccount: () => 'current', scopeSessionCookies: (r) => r },
+      fetch: async (url, init) => {
+        assert.ok(url.includes('/r2/buckets/demo/objects/spaces-' + owner + '-'));
+        assert.equal(init.headers.Authorization, 'Bearer test');
+        assert.equal(url.includes('Old.txt'), false);
+        if (init.method === 'GET') return new Response(corrupt ? 'bad' : objects.get(url));
+        if (init.method === 'PUT') objects.set(url, init.body);
+        if (init.method === 'DELETE') objects.delete(url);
+        return Response.json({ success: true });
+      },
+    },
+    { SPACES_R2_API_TOKEN: 'test', SPACES_R2_ACCOUNT_ID: 'a'.repeat(32), SPACES_R2_BUCKET: 'demo' }
+  );
+  const files = load('app/api/spaces/files/route.ts'),
+    privacy = load('app/api/spaces/privacy/route.ts'),
+    boards = load('app/api/spaces/route.ts');
+  const call = (api, method, query = '', body, headers = {}) =>
+    api[method](
+      new NextRequest('https://localhost/api/spaces' + query, {
+        method,
+        headers: {
+          'x-ssp-account': 'current',
+          'x-space-file': '1',
+          'x-file-name': 'Example.txt',
+          ...headers,
+        },
+        body: typeof body === 'string' ? body : JSON.stringify(body),
+      })
+    );
+  const migrate = () => call(privacy, 'POST', '', { action: 'migrate' });
+  corrupt = true;
+  assert.equal((await migrate()).status, 503);
+  assert.ok(data.has(chunk));
+  corrupt = false;
+  assert.equal((await migrate()).status, 200);
+  assert.equal(data.has(chunk), false);
+  assert.equal(await (await call(files, 'GET', '?id=' + id)).text(), 'abc');
+  const partial = await call(files, 'GET', '?id=' + id, undefined, { range: 'bytes=1-2' });
+  assert.equal(partial.status, 206);
+  assert.equal(partial.headers.get('content-range'), 'bytes 1-2/3');
+  assert.equal(await partial.text(), 'bc');
+  assert.equal(
+    (await call(files, 'GET', '?id=' + id, undefined, { range: 'bytes=3-' })).status,
+    416
+  );
+  const uploaded = await call(files, 'POST', '', 'new');
+  assert.equal(uploaded.status, 201);
+  const file = await uploaded.json();
+  assert.equal(file.storage, 'r2');
+  assert.equal(objects.size, 2);
+  user = '111';
+  assert.equal((await call(files, 'GET', '?id=' + file.id)).status, 404);
+  user = '11';
+  const board = {
+    cards: [{ id: 'one', kind: 'file', ref: id, title: 'Old', archived: true }],
+    topics: [{ id: 'topic', name: 'Biology', settings: { wallpaper: 'file:' + file.id } }],
+    settings: {
+      wallpaper:
+        'data:image/jpeg;base64,' +
+        Buffer.from([255, 216, 255, 192, 0, 11, 8, 0, 1, 0, 1, 1, 1, 17, 0, 255, 217]).toString(
+          'base64'
+        ),
+    },
+    activity: [
+      { id: 'old', at: 10, label: 'old' },
+      { id: 'new', at: Date.now(), label: 'new' },
+    ],
+    edges: [],
+  };
+  const put = () => call(boards, 'PUT', '?id=2', { board, version: 0 });
+  assert.equal((await put()).status, 200);
+  assert.equal((await migrate()).status, 200);
+  assert.ok(
+    JSON.parse(data.get('spaces_boards_v1/11_2').json).settings.wallpaper.startsWith('file:')
+  );
+  const usage = await (await call(privacy, 'GET')).json();
+  assert.equal(usage.embedded, 0);
+  assert.equal(usage.count, 1);
+  assert.ok(usage.files.every((f) => f.subjects[0] === '2'));
+  assert.equal((await call(files, 'DELETE', '?unused=1&id=' + id)).status, 409);
+  assert.equal((await call(privacy, 'PATCH', '', { days: 3 })).status, 400);
+  assert.equal((await call(privacy, 'PATCH', '', { days: 7 })).status, 200);
+  assert.equal(JSON.parse(data.get('spaces_boards_v1/11_2').json).activity.length, 1);
+  assert.equal((await call(privacy, 'PATCH', '', { days: 0 })).status, 200);
+  assert.equal(JSON.parse(data.get('spaces_boards_v1/11_2').json).activity.length, 0);
+  assert.equal((await call(privacy, 'DELETE', '', { confirm: 'DELETE' })).status, 400);
+  assert.equal(objects.size, 3);
+  const related = {
+    ...board,
+    settings: {},
+    topics: [],
+    cards: [
+      {
+        id: 'attachment',
+        title: 'Example.txt',
+        kind: 'file',
+        ref: file.id,
+        data: { name: 'Example.txt' },
+      },
+    ],
+  };
+  for (const key of [3, 4])
+    assert.equal(
+      (await call(boards, 'PUT', '?id=' + key, { board: related, version: 0 })).status,
+      200
+    );
+  assert.equal(
+    (await call(files, 'PATCH', '?id=' + file.id, undefined, { 'x-file-name': 'Updated.txt' }))
+      .status,
+    200
+  );
+  for (const key of [3, 4])
+    assert.equal(
+      JSON.parse(data.get('spaces_boards_v1/11_' + key).json).cards[0].title,
+      'Updated.txt'
+    );
+  assert.equal((await call(files, 'DELETE', '?id=' + file.id)).status, 200);
+  for (const key of [3, 4])
+    assert.equal(JSON.parse(data.get('spaces_boards_v1/11_' + key).json).cards[0].ref, '');
+  assert.equal((await call(boards, 'PUT', '?id=3', { board: related, version: 3 })).status, 422);
+  const erased = await call(
+    privacy,
+    'DELETE',
+    '',
+    { confirm: 'DELETE' },
+    { 'x-space-delete': 'personal' }
+  );
+  assert.equal(erased.status, 200);
+  assert.equal((await erased.json()).done, true);
+  assert.equal(objects.size, 0);
+  assert.equal(data.has('spaces_boards_v1/11_2'), false);
+  assert.ok(
+    data.has('spaces_boards_v1/111_2') &&
+      data.has('spaces_boards_v1/group-sample') &&
+      data.has('notes_v2/separate')
+  );
+  assert.deepEqual(Object.keys(data.get(path)), ['reset']);
+  assert.equal((await put()).status, 409);
+});
+
+test('Spaces journals immediately and ignores writes that complete after discard', async () => {
+  const storage = new Map();
+  let resolve;
+  const response = new Promise((r) => {
+    resolve = r;
+  });
+  const load = createLoader({
+    '@/lib/auth-context': {},
+    '@/lib/api-client': { apiFetch: () => response, ApiError: Error },
+    '@/lib/browser-accounts': { localAccountKey: (k) => k },
+    localStorage: { setItem: (k, v) => storage.set(k, v) },
+  });
+  const { SpaceStore } = load('lib/spaces/sync.ts');
+  const store = new SpaceStore('7', 'draft');
+  const board = { cards: [], edges: [], topics: [], activity: [], settings: {} };
+  store.receive({ version: 1, role: 'owner', board });
+  store.change((b) => ({ ...b, settings: { snap: true } }));
+  const saved = JSON.parse(storage.get('spaces:draft'));
+  assert.equal(saved.dirty, true);
+  assert.equal(saved.board.settings.snap, true);
+  const writing = store.save();
+  store.discard();
+  storage.clear();
+  resolve({ version: 2 });
+  await writing;
+  assert.equal(store.state.board, null);
+  assert.equal(storage.size, 0);
+});
+
+test('Spaces waits for a new revision when capturing during an existing save', async () => {
+  let finish;
+  const calls = [];
+  const load = createLoader({
+    '@/lib/auth-context': {},
+    '@/lib/api-client': {
+      apiFetch: (_, init) => {
+        calls.push(JSON.parse(init.body));
+        if (calls.length === 1)
+          return new Promise((r) => {
+            finish = r;
+          });
+        return Promise.resolve({ version: 3 });
+      },
+      ApiError: Error,
+    },
+    '@/lib/browser-accounts': { localAccountKey: (k) => k },
+    localStorage: { setItem() {} },
+  });
+  const { SpaceStore } = load('lib/spaces/sync.ts');
+  const store = new SpaceStore('7', 'draft');
+  const board = { cards: [], edges: [], topics: [], activity: [], settings: {} };
+  store.receive({ version: 1, role: 'owner', board });
+  store.change((b) => ({ ...b, settings: { snap: true } }));
+  void store.save();
+  store.change((b) => ({ ...b, settings: { snap: true, locked: true } }));
+  const result = store.commit();
+  finish({ version: 2 });
+  assert.equal(await result, true);
+  assert.deepEqual(
+    calls.map((c) => c.version),
+    [1, 2]
+  );
+  assert.equal(calls[1].board.settings.locked, true);
+  assert.equal(store.dirty, false);
+});
+
+test('Spaces keeps independent edits on personal conflicts and refuses stale resolution', async () => {
+  const load = createLoader({
+    '@/lib/auth-context': {},
+    '@/lib/api-client': { apiFetch: async () => ({ version: 4 }), ApiError: Error },
+    '@/lib/browser-accounts': { localAccountKey: (k) => k },
+    localStorage: { setItem() {} },
+  });
+  const { SpaceStore } = load('lib/spaces/sync.ts');
+  const store = new SpaceStore('7', 'draft');
+  const board = { cards: [], edges: [], topics: [], activity: [], settings: { accent: 'red' } };
+  store.receive({ version: 1, role: 'owner', board });
+  store.change((b) => ({ ...b, settings: { accent: 'green' } }));
+  for (const version of [2, 3])
+    store.receive({
+      version,
+      role: 'owner',
+      board: { ...board, settings: { accent: 'blue', radius: version } },
+    });
+  store.resolve(true, 2);
+  assert.equal(store.state.remote.version, 3);
+  store.resolve(true, 3);
+  await store.commit();
+  assert.equal(store.state.board.settings.radius, 3);
+  assert.equal(store.state.board.settings.accent, 'green');
+  assert.equal(store.dirty, false);
+});
+
+test('live board snapshots wait for fresh membership and respect demotion', async () => {
+  let done;
+  const response = new Promise((resolve) => {
+    done = resolve;
+  });
+  const load = createLoader({
+    '@/lib/auth-context': {},
+    '@/lib/api-client': { apiFetch: () => response, ApiError: Error },
+    '@/lib/browser-accounts': { localAccountKey: (k) => k },
+    sessionStorage: { getItem: () => null, removeItem() {} },
+  });
+  const { SpaceStore } = load('lib/spaces/sync.ts');
+  const store = new SpaceStore('group-demo', 'demo');
+  const board = { cards: [], edges: [], topics: [], activity: [], settings: {} };
+  store.listeners.add(() => {});
+  store.receive({ version: 1, role: 'editor', board });
+  store.incoming({ ...board, settings: { locked: true } }, 2);
+  assert.equal(store.state.version, 1);
+  done({ version: 2, unchanged: true, role: 'viewer' });
+  await response;
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(store.state.version, 2);
+  assert.equal(store.state.role, 'viewer');
+  assert.equal(
+    store.change(() => board),
+    false
+  );
 });

@@ -8,6 +8,7 @@ import { useCachedResource } from '@/lib/cache';
 import { fetchSubjectCoursework, subjectCourseworkKey } from '@/lib/cache/subjects';
 import { subjectDate } from '@/lib/subjects/presentation';
 import { GradeTracker } from '@/components/grades/GradeTracker';
+import Related from '@/components/spaces/Related';
 import { ResultPublishedBadge } from '@/components/subjects/ResultPublishedBadge';
 import { SubjectContentReveal } from '@/components/subjects/SubjectContentReveal';
 import { SubjectInsights } from '@/components/subjects/SubjectInsights';
@@ -50,6 +51,7 @@ function SubjectDetail({ id }: { id: string }) {
         <div className="ml-auto">
           <SubjectSwitcher />
         </div>
+        <Related subjectId={String(id)} />
         <a className="subject-action" href={`#grade-tracker-${id}`}>
           Grade tracker
         </a>

@@ -30,6 +30,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import ShareConversationPicker from '@/components/ShareConversationPicker';
+import MaterialLink from '@/components/spaces/MaterialLink';
 
 import { Choice, ErrorText, Modal, request, useAction, useResource } from './controls';
 import { Stack } from './design';
@@ -275,6 +276,7 @@ function Content({
             <h1 className="text-2xl font-semibold tracking-tight wrap-anywhere @lg:text-3xl">
               {deck.title}
             </h1>
+            <MaterialLink subjectId={deck.subjectId} cardId={'deck:' + deck.id} />
             {deck.description && (
               <p className="text-muted-foreground text-sm wrap-anywhere whitespace-pre-wrap">
                 {deck.description}

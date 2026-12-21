@@ -68,6 +68,7 @@ import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 
 import { apiFetch } from '@/lib/api-client';
+import { localAccountKey } from '@/lib/browser-accounts';
 import { cn } from '@/lib/utils';
 import {
   AlertDialog,
@@ -100,10 +101,12 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Separator } from '@/components/ui/separator';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
+import { NoteSubject } from '@/components/spaces/MaterialLink';
 import type { NoteAiAction } from '@/app/api/ai/note/route';
 import type { NoteStatus } from '@/app/api/lib/notesDb';
 
 export interface Note {
+  subjectId?: number | null;
   id: string;
   title: string;
   content: string;
@@ -114,6 +117,8 @@ export interface Note {
 }
 
 interface Props {
+  embedded?: boolean;
+  rememberPosition?: boolean;
   note: Note;
   onUpdate: (updated: Note) => void;
   onDelete: () => void;
@@ -534,6 +539,12 @@ function CodeBlock({ children }: { children: React.ReactNode }) {
   );
 }
 
+// React Markdown adds an AST node that must not reach DOM attributes.
+function domProps<T extends { node?: unknown }>({ node, ...props }: T) {
+  void node;
+  return props;
+}
+
 function MarkdownPreview({
   content,
   onToggleTask,
@@ -543,23 +554,28 @@ function MarkdownPreview({
 }) {
   const components = useMemo<Components>(
     () => ({
-      a: ({ node: _n, ...props }) => <a {...props} target="_blank" rel="noopener noreferrer" />,
-      img: ({ node: _n, ...props }) => (
+      a: (props) => <a {...domProps(props)} target="_blank" rel="noopener noreferrer" />,
+      img: (props) => (
         // eslint-disable-next-line @next/next/no-img-element
-        <img {...props} loading="lazy" className="max-w-full rounded-lg" alt={props.alt ?? ''} />
+        <img
+          {...domProps(props)}
+          loading="lazy"
+          className="max-w-full rounded-lg"
+          alt={props.alt ?? ''}
+        />
       ),
-      pre: ({ node: _n, children }) => <CodeBlock>{children}</CodeBlock>,
-      table: ({ node: _n, ...props }) => (
+      pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
+      table: (props) => (
         <div className="not-prose my-4 overflow-x-auto rounded-lg border border-white/10">
           <table
-            {...props}
+            {...domProps(props)}
             className="w-full border-collapse text-sm [&_td]:border-t [&_td]:border-white/10 [&_td]:px-3 [&_td]:py-1.5 [&_th]:bg-white/5 [&_th]:px-3 [&_th]:py-1.5 [&_th]:text-left [&_th]:font-medium"
           />
         </div>
       ),
-      ul: ({ node: _n, className, ...props }) => (
+      ul: ({ className, ...props }) => (
         <ul
-          {...props}
+          {...domProps(props)}
           className={cn(className, className?.includes('contains-task-list') && 'pl-0')}
         />
       ),
@@ -588,17 +604,17 @@ function MarkdownPreview({
           </li>
         );
       },
-      input: ({ node: _n, ...props }) =>
+      input: (props) =>
         props.type === 'checkbox' ? (
           <input
-            {...props}
+            {...domProps(props)}
             disabled={false}
             readOnly
             onChange={() => {}}
             className="mr-2 cursor-pointer accent-[oklch(0.65_0.22_278)]"
           />
         ) : (
-          <input {...props} />
+          <input {...domProps(props)} />
         ),
     }),
     [onToggleTask]
@@ -616,7 +632,13 @@ function MarkdownPreview({
 // ---------------------------------------------------------------------------
 // Editor
 // ---------------------------------------------------------------------------
-export default function NoteEditor({
+export default function NoteEditor(props: Props) {
+  return <NoteSession key={props.note.id} {...props} />;
+}
+
+function NoteSession({
+  embedded,
+  rememberPosition,
   note,
   onUpdate,
   onDelete,
@@ -624,6 +646,9 @@ export default function NoteEditor({
   onBack,
   onShareToMessages,
 }: Props) {
+  const [subject, setSubject] = useState(note.subjectId ?? null);
+  const subjectRef = useRef(subject);
+  const saves = useRef(Promise.resolve());
   const [title, setTitle] = useState(note.title);
   const [content, setContent] = useState(note.content);
   const [status, setStatus] = useState<NoteStatus>(note.status);
@@ -671,7 +696,9 @@ export default function NoteEditor({
   const dirtyRef = useRef(false);
   const pendingSel = useRef<{ s: number; e: number } | null>(null);
   const latestRef = useRef({ title, content, status });
-  latestRef.current = { title, content, status };
+  useLayoutEffect(() => {
+    latestRef.current = { title, content, status };
+  }, [title, content, status]);
 
   // Undo/redo: snapshot stack. stack[0] is the initial state, `index` the current one.
   const hist = useRef({
@@ -689,25 +716,30 @@ export default function NoteEditor({
 
   // ---- Saving ------------------------------------------------------------
   const save = useCallback(
-    async (t: string, c: string, s: NoteStatus) => {
-      setSaving('saving');
-      try {
-        const updated = await apiFetch<{ note: Note }>(`/api/notes/${note.id}`, {
-          method: 'PUT',
-          body: { title: t, content: c, status: s } as unknown as BodyInit,
-        });
-        if (!saveTimer.current) dirtyRef.current = false;
-        onUpdate(updated.note);
-        setSaving('saved');
-        setTimeout(() => setSaving((p) => (p === 'saved' ? 'idle' : p)), 1800);
-      } catch {
-        setSaving('error');
-      }
+    (t: string, c: string, s: NoteStatus) => {
+      const subjectId = subjectRef.current;
+      return (saves.current = saves.current.then(async () => {
+        setSaving('saving');
+        try {
+          const updated = await apiFetch<{ note: Note }>(`/api/notes/${note.id}`, {
+            method: 'PUT',
+            body: { title: t, content: c, status: s, subjectId } as unknown as BodyInit,
+          });
+          if (!saveTimer.current) dirtyRef.current = false;
+          onUpdate(updated.note);
+          setSaving('saved');
+          setTimeout(() => setSaving((p) => (p === 'saved' ? 'idle' : p)), 1800);
+        } catch {
+          setSaving('error');
+        }
+      }));
     },
     [note.id, onUpdate]
   );
   const saveFnRef = useRef(save);
-  saveFnRef.current = save;
+  useLayoutEffect(() => {
+    saveFnRef.current = save;
+  }, [save]);
 
   const scheduleSave = useCallback((t: string, c: string, s: NoteStatus) => {
     dirtyRef.current = true;
@@ -728,26 +760,8 @@ export default function NoteEditor({
     saveFnRef.current(l.title, l.content, l.status);
   }, []);
 
-  // Reset when switching notes (and flush pending edits of the previous one)
+  // The key resets editor state. Flush pending edits against the previous note on unmount.
   useEffect(() => {
-    setTitle(note.title);
-    setContent(note.content);
-    setStatus(note.status);
-    setShareToken(note.shareToken);
-    setSaving('idle');
-    setAiResult(null);
-    setSelectedText('');
-    setSelectionRange(null);
-    setFindOpen(false);
-    hist.current = {
-      stack: [{ value: note.content, s: 0, e: 0 }],
-      index: 0,
-      lastKind: '',
-      lastTime: 0,
-    };
-    syncHistoryFlags();
-    dirtyRef.current = false;
-
     const saveForThisNote = saveFnRef.current;
     return () => {
       if (saveTimer.current) {
@@ -760,7 +774,7 @@ export default function NoteEditor({
         saveForThisNote(l.title, l.content, l.status);
       }
     };
-  }, [note.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, []);
 
   // Flush on tab close
   useEffect(() => {
@@ -862,6 +876,9 @@ export default function NoteEditor({
   }
 
   function handleStatusChange(s: NoteStatus) {
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+    saveTimer.current = null;
+    dirtyRef.current = true;
     setStatus(s);
     save(title, content, s);
   }
@@ -904,7 +921,8 @@ export default function NoteEditor({
 
     if (mod && k === 'z') {
       e.preventDefault();
-      e.shiftKey ? redo() : undo();
+      if (e.shiftKey) redo();
+      else undo();
       return;
     }
     if (mod && k === 'y') {
@@ -1031,11 +1049,8 @@ export default function NoteEditor({
     return out;
   }, [content, findQuery, matchCase]);
 
-  useEffect(() => {
-    setMatchIndex(0);
-  }, [findQuery, matchCase]);
-
   function openFind() {
+    setMatchIndex(0);
     if (view === 'preview') setView('edit');
     setFindOpen(true);
     if (selectedText && !selectedText.includes('\n')) setFindQuery(selectedText);
@@ -1203,32 +1218,69 @@ export default function NoteEditor({
   const st = STATUS_CONFIG[status];
   const showEditor = view !== 'preview';
   const showPreview = view !== 'edit';
+  useEffect(() => {
+    const field = taRef.current;
+    if (!rememberPosition || !showEditor || !field) return;
+    const key = localAccountKey('spaces:cursor:' + note.id);
+    try {
+      const position = JSON.parse(localStorage.getItem(key) || 'null');
+      if (Number.isSafeInteger(position?.caret) && Number.isFinite(position?.scroll)) {
+        field.setSelectionRange(position.caret, position.caret);
+        field.scrollTop = position.scroll;
+      }
+    } catch {
+      /* Storage is optional. */
+    }
+    const persist = () => {
+      try {
+        localStorage.setItem(
+          key,
+          JSON.stringify({ caret: field.selectionEnd, scroll: field.scrollTop })
+        );
+      } catch {
+        /* Continue editing when the browser blocks storage. */
+      }
+    };
+    window.addEventListener('pagehide', persist);
+    field.addEventListener('blur', persist);
+    return () => {
+      window.removeEventListener('pagehide', persist);
+      field.removeEventListener('blur', persist);
+      persist();
+    };
+  }, [rememberPosition, showEditor, note.id]);
   const gutter = view === 'split' ? 'px-5' : 'px-6 md:px-[max(1.5rem,calc((100%-48rem)/2))]';
 
   return (
     <TooltipProvider delayDuration={350}>
       <div
         className={cn(
-          'flex h-full min-h-0 flex-col',
+          '@container/editor flex h-full min-h-0 min-w-0 flex-col',
           fullscreen && 'bg-background fixed inset-0 z-50'
         )}
       >
         {/* ---- Top bar ---- */}
         <div
-          className="flex shrink-0 items-center gap-1.5 border-b px-3 py-1.5"
+          className="flex shrink-0 flex-wrap items-center gap-0 border-b px-1 py-1 @min-[460px]/editor:gap-1.5 @min-[460px]/editor:px-3 [&>button]:min-h-10"
           style={{ borderColor: 'oklch(1 0 0 / 8%)' }}
         >
           {onBack && (
-            <IconBtn label="Back to list" onClick={onBack} className="md:hidden">
+            <IconBtn label="Back to list" onClick={onBack} className="w-9 min-w-9 md:hidden">
               <ArrowLeft className="h-4 w-4" />
             </IconBtn>
           )}
 
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="sm" className="h-7 gap-1.5 px-2 text-xs">
+              <Button
+                variant="ghost"
+                size="sm"
+                title={st.label}
+                className="gap-1 px-2 text-xs"
+                aria-label={'Note status: ' + st.label}
+              >
                 <span className="h-2 w-2 rounded-full" style={{ background: st.color }} />
-                {st.label}
+                <span className="hidden @min-[360px]/editor:inline">{st.label}</span>
                 <ChevronDown className="h-3 w-3 opacity-60" />
               </Button>
             </DropdownMenuTrigger>
@@ -1258,7 +1310,7 @@ export default function NoteEditor({
             variant="outline"
             value={view}
             onValueChange={(v) => v && setView(v as View)}
-            className="gap-2"
+            className="gap-0.5 [&>button]:size-10 [&>button]:min-w-9"
           >
             <ToggleGroupItem value="edit" aria-label="Edit" title="Edit" className="h-7 px-2">
               <PenLine className="h-3.5 w-3.5" />
@@ -1267,7 +1319,7 @@ export default function NoteEditor({
               value="split"
               aria-label="Split view"
               title="Split view"
-              className="hidden h-7 px-2 md:inline-flex"
+              className="hidden px-2 md:@min-[470px]/editor:inline-flex"
             >
               <Columns2 className="h-3.5 w-3.5" />
             </ToggleGroupItem>
@@ -1281,7 +1333,7 @@ export default function NoteEditor({
             </ToggleGroupItem>
           </ToggleGroup>
 
-          <Separator orientation="vertical" className="mx-1 h-4" />
+          <Separator orientation="vertical" className="mx-1 hidden h-4 @min-[460px]/editor:block" />
 
           <Button
             variant="ghost"
@@ -1295,12 +1347,17 @@ export default function NoteEditor({
               'h-7 gap-1.5 px-2 text-xs',
               aiPanelOpen ? 'text-primary' : 'text-muted-foreground'
             )}
+            aria-label="Note AI"
+            aria-expanded={aiPanelOpen}
             style={aiPanelOpen ? { background: 'oklch(0.65 0.22 278 / 14%)' } : undefined}
           >
             <Sparkles className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">AI</span>
+            <span className="hidden @min-[500px]/editor:inline">AI</span>
             <ChevronDown
-              className={cn('h-3 w-3 transition-transform', aiPanelOpen && 'rotate-180')}
+              className={cn(
+                'hidden h-3 w-3 transition-transform @min-[500px]/editor:block',
+                aiPanelOpen && 'rotate-180'
+              )}
             />
           </Button>
 
@@ -1309,10 +1366,11 @@ export default function NoteEditor({
               <Button
                 variant="ghost"
                 size="sm"
+                aria-label="Share note"
                 className="text-muted-foreground relative h-7 gap-1.5 px-2 text-xs"
               >
                 <Share2 className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">Share</span>
+                <span className="hidden @min-[500px]/editor:inline">Share</span>
                 {shareToken && (
                   <span className="bg-primary absolute top-1 right-1 h-1.5 w-1.5 rounded-full" />
                 )}
@@ -1374,20 +1432,6 @@ export default function NoteEditor({
             </PopoverContent>
           </Popover>
 
-          {onShareToMessages && (
-            <IconBtn label="Send to a conversation" onClick={onShareToMessages}>
-              <Send className="h-3.5 w-3.5" />
-            </IconBtn>
-          )}
-
-          <IconBtn
-            label={fullscreen ? 'Exit fullscreen' : 'Fullscreen'}
-            shortcut={fullscreen ? 'Esc' : undefined}
-            onClick={() => setFullscreen((f) => !f)}
-          >
-            {fullscreen ? <Shrink className="h-3.5 w-3.5" /> : <Expand className="h-3.5 w-3.5" />}
-          </IconBtn>
-
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button
@@ -1400,6 +1444,15 @@ export default function NoteEditor({
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="min-w-48">
+              <DropdownMenuItem onClick={() => setFullscreen((f) => !f)}>
+                {fullscreen ? <Shrink /> : <Expand />}{' '}
+                {fullscreen ? 'Exit fullscreen' : 'Fullscreen'}
+              </DropdownMenuItem>
+              {onShareToMessages && (
+                <DropdownMenuItem onClick={onShareToMessages}>
+                  <Send /> Send to a conversation
+                </DropdownMenuItem>
+              )}
               <DropdownMenuItem asChild>
                 <Link href={'/flashcards?note=' + encodeURIComponent(note.id)}>
                   Make flashcards from saved note
@@ -1618,6 +1671,18 @@ export default function NoteEditor({
             placeholder="Untitled"
             className="text-foreground placeholder:text-muted-foreground/40 w-full bg-transparent text-2xl font-bold tracking-tight outline-none"
           />
+          {!embedded && (
+            <NoteSubject
+              value={subject}
+              cardId={'note:' + note.id}
+              change={(v) => {
+                subjectRef.current = v;
+                setSubject(v);
+                dirtyRef.current = true;
+                saveNow();
+              }}
+            />
+          )}
         </div>
 
         {/* ---- Toolbar ---- */}
@@ -1682,7 +1747,10 @@ export default function NoteEditor({
                   <Input
                     ref={findInputRef}
                     value={findQuery}
-                    onChange={(e) => setFindQuery(e.target.value)}
+                    onChange={(e) => {
+                      setMatchIndex(0);
+                      setFindQuery(e.target.value);
+                    }}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter') {
                         e.preventDefault();
@@ -1702,7 +1770,10 @@ export default function NoteEditor({
                   <IconBtn
                     label="Match case"
                     active={matchCase}
-                    onClick={() => setMatchCase((m) => !m)}
+                    onClick={() => {
+                      setMatchIndex(0);
+                      setMatchCase((m) => !m);
+                    }}
                   >
                     <CaseSensitive className="h-3.5 w-3.5" />
                   </IconBtn>
