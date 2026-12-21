@@ -7,6 +7,7 @@ export type NoteStatus = 'draft' | 'published' | 'archived';
 export interface Note {
   id: string;
   userId: string;
+  subjectId: number | null;
   title: string;
   content: string; // markdown
   status: NoteStatus;
@@ -15,7 +16,7 @@ export interface Note {
   updatedAt: number;
 }
 
-export type NotePublic = Omit<Note, 'userId' | 'shareToken'>;
+export type NotePublic = Omit<Note, 'userId' | 'shareToken' | 'subjectId'>;
 
 const COL = 'notes_v2';
 
@@ -23,6 +24,7 @@ function docToNote(doc: FirebaseFirestore.DocumentSnapshot): Note {
   const data = doc.data()!;
   return {
     id: doc.id,
+    subjectId: data.subjectId ?? null,
     userId: data.userId ?? '',
     title: data.title ?? 'Untitled',
     content: data.content ?? '',
@@ -56,12 +58,14 @@ export async function createNote(
   userId: string,
   title: string,
   content: string,
-  status: NoteStatus = 'draft'
+  status: NoteStatus = 'draft',
+  subjectId: number | null = null
 ): Promise<Note> {
   const now = Date.now();
   const ref = getDb().collection(COL).doc();
   const data = {
     userId,
+    subjectId,
     title,
     content,
     status,
@@ -76,7 +80,7 @@ export async function createNote(
 export async function updateNote(
   id: string,
   userId: string,
-  updates: Partial<Pick<Note, 'title' | 'content' | 'status'>>
+  updates: Partial<Pick<Note, 'title' | 'content' | 'status' | 'subjectId'>>
 ): Promise<Note | null> {
   const ref = getDb().collection(COL).doc(id);
   return getDb().runTransaction(async (transaction) => {

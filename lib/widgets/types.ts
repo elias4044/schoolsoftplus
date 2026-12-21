@@ -1,6 +1,7 @@
 export type WidgetSize = '1x1' | '2x1' | '4x1' | '1x2' | '2x2' | '4x2';
 
 export const WIDGET_IDS = [
+  'spaces',
   'homework',
   'schedule',
   'notes',

@@ -17,6 +17,7 @@ const deckColors = ['violet', 'rose', 'amber', 'emerald', 'sky', 'slate'];
 export const noteFields = {
   title: text(500),
   content: text(200_000),
+  subjectId: nullable(nonNegativeInteger),
   status: oneOf(['draft', 'published', 'archived']),
 };
 

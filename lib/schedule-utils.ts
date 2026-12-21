@@ -4,6 +4,7 @@ export interface Lesson {
   teacher?: string;
   room?: string;
   teachingGroup?: string;
+  subject?: string;
   start: string;
   end: string;
   date: string;
@@ -146,6 +147,7 @@ export function mapScheduleEvent(value: unknown, personal = true): Lesson | null
     teacher: readString(ev.teacher),
     room: readString(ev.room),
     teachingGroup: readString(ev.teachingGroup),
+    ...(readString(ev.subject) ? { subject: readString(ev.subject) } : {}),
     start,
     end,
     date: localDateKey(new Date(startDate)),

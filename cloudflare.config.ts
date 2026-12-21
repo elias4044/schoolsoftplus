@@ -21,6 +21,9 @@ export default defineConfig({
       env: {
         ASSETS: bindings.assets(),
         IMAGES: bindings.images(),
+        SPACES_R2_ACCOUNT_ID: bindings.secret(),
+        SPACES_R2_BUCKET: bindings.secret(),
+        SPACES_R2_API_TOKEN: bindings.secret(),
         FIREBASE_SERVICE_ACCOUNT_KEY: bindings.secret(),
         GEMINI_API_KEY: bindings.secret(),
         GITHUB_TOKEN: bindings.secret(),

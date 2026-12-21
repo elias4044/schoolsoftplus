@@ -10,6 +10,7 @@ import {
   type SnowControl,
 } from '@/lib/winter-preferences';
 import { Button } from '@/components/ui/button';
+import { ColorPicker } from '@/components/ui/color-picker';
 import {
   Select,
   SelectContent,
@@ -117,11 +118,10 @@ export function WinterSettings() {
                 })}
                 <label className="flex items-center justify-between gap-2 text-xs">
                   Snow color
-                  <input
-                    type="color"
+                  <ColorPicker
+                    aria-label="Snow color"
                     value={preferences.snowColor}
-                    onChange={(event) => updatePreferences({ snowColor: event.target.value })}
-                    className="border-border bg-background h-8 w-12 cursor-pointer rounded-md border p-1"
+                    onChange={(snowColor) => updatePreferences({ snowColor })}
                   />
                 </label>
               </div>

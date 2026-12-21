@@ -20,6 +20,9 @@ import { apiFetch } from '@/lib/api-client';
 import { useRegisterCommandActions } from '@/lib/command-actions';
 import { createDraftNote } from '@/lib/create-draft-note';
 import { useNotificationCenter } from '@/lib/notification-context';
+import { useCachedResource } from '@/lib/cache';
+import { fetchSubjects, SUBJECTS_KEY } from '@/lib/cache/subjects';
+import { subjectOptions } from '@/lib/spaces/lessons';
 import { cn } from '@/lib/utils';
 import NoteEditor, { type Note } from '@/components/NoteEditor';
 import { PageCommand } from '@/components/page-command';
@@ -104,8 +107,11 @@ function NotesPageContent() {
     };
   }, [linkedNoteId]);
 
+  const catalog = useCachedResource(SUBJECTS_KEY, fetchSubjects);
+  const names = subjectOptions(catalog.data ?? []);
   const filtered = notes.filter(
     (n) =>
+      names[String(n.subjectId)]?.toLowerCase().includes(search.toLowerCase()) ||
       n.title.toLowerCase().includes(search.toLowerCase()) ||
       stripMd(n.content).toLowerCase().includes(search.toLowerCase())
   );
@@ -144,6 +150,7 @@ function NotesPageContent() {
         body: JSON.stringify({
           title: `${note.title || 'Untitled'} (copy)`,
           content: note.content,
+          subjectId: note.subjectId,
           status: 'draft' as NoteStatus,
         }) as unknown as BodyInit,
       });
@@ -309,7 +316,8 @@ function NotesPageContent() {
                 ref={searchRef}
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search…"
+                placeholder="Search notes or subjects"
+                aria-label="Search notes or subjects"
                 className="focus:border-primary/40 placeholder:text-muted-foreground/40 w-full rounded-lg border border-white/8 bg-white/5 py-1.5 pr-7 pl-7 text-xs outline-none"
               />
               {search && (
@@ -339,48 +347,50 @@ function NotesPageContent() {
                   const Icon = STATUS_ICON[note.status];
                   const isActive = selected === note.id;
                   return (
-                    <motion.button
+                    <motion.div
                       key={note.id}
                       initial={{ opacity: 0, x: -8 }}
                       animate={{ opacity: 1, x: 0 }}
                       exit={{ opacity: 0, x: -8 }}
-                      onClick={() => selectNote(note.id)}
                       className={cn(
-                        'group w-full rounded-lg px-3 py-2.5 text-left transition-colors',
+                        'group relative rounded-xl border transition-colors',
                         isActive
-                          ? 'bg-primary/12 border-primary/20 border'
-                          : 'border border-transparent hover:bg-white/5'
+                          ? 'bg-primary/12 border-primary/20'
+                          : 'hover:bg-muted/60 border-transparent'
                       )}
                     >
-                      <div className="mb-0.5 flex items-center gap-1.5">
-                        <Icon
-                          className="h-2.5 w-2.5 shrink-0"
-                          style={{ color: STATUS_COLOR[note.status] }}
-                        />
-                        <span
-                          className={cn(
-                            'flex-1 truncate text-xs font-medium',
-                            isActive ? 'text-foreground' : 'text-foreground/80'
-                          )}
-                        >
-                          {note.title || 'Untitled'}
+                      <button
+                        className="focus-visible:ring-ring block w-full rounded-xl px-3 py-2.5 pr-9 text-left focus-visible:ring-2"
+                        aria-pressed={isActive}
+                        onClick={() => selectNote(note.id)}
+                      >
+                        <span className="mb-0.5 flex items-center gap-1.5">
+                          <Icon
+                            className="size-2.5 shrink-0"
+                            style={{ color: STATUS_COLOR[note.status] }}
+                          />
+                          <span className="truncate text-xs font-medium">
+                            {note.title || 'Untitled'}
+                          </span>
                         </span>
-                        {/* Share to messages button */}
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            openSharePicker(note);
-                          }}
-                          className="text-muted-foreground hover:text-primary rounded p-0.5 opacity-0 transition-opacity group-hover:opacity-100 hover:bg-white/10"
-                          title="Share to messages"
-                        >
-                          <MessageSquare className="h-2.5 w-2.5" />
-                        </button>
-                      </div>
-                      <p className="text-muted-foreground truncate pl-4 text-[10px] leading-snug">
-                        {stripMd(note.content) || 'Empty'}
-                      </p>
-                    </motion.button>
+                        <span className="text-muted-foreground block truncate pl-4 text-[11px] leading-snug">
+                          {stripMd(note.content) || 'Empty'}
+                        </span>
+                        {names[String(note.subjectId)] && (
+                          <span className="text-brand-strong mt-1 block truncate pl-4 text-[11px] font-medium">
+                            {names[String(note.subjectId)]}
+                          </span>
+                        )}
+                      </button>
+                      <button
+                        onClick={() => openSharePicker(note)}
+                        aria-label={'Share ' + (note.title || 'Untitled') + ' to messages'}
+                        className="text-muted-foreground hover:text-primary hover:bg-muted absolute top-1 right-1 grid size-8 place-items-center rounded-lg transition-opacity group-hover:opacity-100 focus-visible:opacity-100 pointer-fine:opacity-0"
+                        title="Share to messages"
+                      >
+                        <MessageSquare className="size-3.5" />
+                      </button>
+                    </motion.div>
                   );
                 })}
               </AnimatePresence>

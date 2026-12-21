@@ -2,8 +2,8 @@
 
 import { useEffect, useState } from 'react';
 import { Comfortaa } from 'next/font/google';
-import { useRouter } from 'next/navigation';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { motion } from 'framer-motion';
 import { Bot, Menu, Search } from 'lucide-react';
 
@@ -21,6 +21,7 @@ import { CinematicTransition } from '@/components/CinematicTransition';
 import { CommandPalette, triggerCommandPalette } from '@/components/command-palette';
 import { NotificationBell, NotificationToasts } from '@/components/NotificationCenter';
 import { Sidebar } from '@/components/sidebar';
+import Capture from '@/components/spaces/Capture';
 import { SantaHat, WinterEffects } from '@/components/winter/winter-effects';
 
 const comfortaa = Comfortaa({ subsets: ['latin'] });
@@ -186,6 +187,7 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
       <WinterEffects />
       <NotificationToasts />
       <AiChatPanel open={aiOpen} onClose={() => setAiOpen(false)} />
+      <Capture />
       <CommandPalette onAiOpen={() => setAiOpen(true)} />
     </div>
   );

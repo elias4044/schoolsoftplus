@@ -86,6 +86,12 @@ service cloud.firestore {
         }
       }
     }
+    // Single-project subscriptions only. The API validates every write.
+    match /spaces_boards_v1/{project} {
+      allow get: if isAuthed() && project.matches('^group-[0-9a-f-]{36}$') &&
+        get(/databases/$(database)/documents/spaces_groups_v1/$(project)).data.members[request.auth.uid]
+          in ['owner', 'editor', 'commenter', 'viewer'];
+    }
     match /{document=**} {
       allow read, write: if false;
     }

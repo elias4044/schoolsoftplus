@@ -44,6 +44,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { LessonLink } from '@/components/spaces/Lessons';
 
 import { EventDescription } from './event-description';
 import { PrivateEventDetails, PrivatePreview, usePrivateDraft } from './event-details';
@@ -726,6 +727,13 @@ export function CalendarItemDialog({
               {[item.label, item.detail, item.teachingGroup].filter(Boolean).join(' · ')}
             </p>
             {item.kind === 'lesson' && <LessonDetails item={item} />}
+            {item.kind === 'lesson' && (
+              <LessonLink
+                name={item.title}
+                teachingGroup={item.teachingGroup}
+                subjectHint={item.lessonSubject}
+              />
+            )}
             {item.series && (
               <p className="text-muted-foreground text-xs">
                 Every{' '}

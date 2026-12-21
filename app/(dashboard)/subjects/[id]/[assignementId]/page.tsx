@@ -13,6 +13,7 @@ import { subjectDate } from '@/lib/subjects/presentation';
 import { AssignmentCriteria, CriteriaRows } from '@/components/grades/AssignmentCriteria';
 import { AssignmentResultExperience } from '@/components/grades/AssignmentResultExperience';
 import ShareConversationPicker from '@/components/ShareConversationPicker';
+import Related from '@/components/spaces/Related';
 import { SubjectContentReveal } from '@/components/subjects/SubjectContentReveal';
 import { AnimatedDisclosure } from '@/components/subjects/SubjectMotion';
 import { SubjectLink as Link } from '@/components/subjects/SubjectNavigation';
@@ -172,6 +173,7 @@ function AssignmentDetail({
           <h1 className="text-2xl leading-snug font-semibold tracking-tight">
             {assignment?.title || (loading ? 'Loading coursework...' : 'Coursework')}
           </h1>
+          <Related subjectId={roomId} cardId={type.toUpperCase() + ':' + id} />
           {assignment?.subTitle && (
             <p className="text-muted-foreground mt-2 text-sm">{assignment.subTitle}</p>
           )}
