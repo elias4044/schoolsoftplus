@@ -42,6 +42,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { WeekNavigation } from '@/components/week-navigation';
 import { SegmentedTabs } from '@/components/ui/segmented-tabs';
 import {
   Select,
@@ -110,7 +111,7 @@ export default function SchedulePage() {
   const [weekendKey, setWeekendKey] = useState<string>();
   const [now, setNow] = useState(() => new Date());
 
-  const { monday, week, range, label } = useMemo(() => getWeekBounds(weekOffset), [weekOffset]);
+  const { monday, week, range } = useMemo(() => getWeekBounds(weekOffset), [weekOffset]);
   const start = localDateKey(monday);
   const dates = { monday: start, sunday: offsetDay(start, 6), week };
   const personal = scheduleSource === PERSONAL_SCHEDULE;
@@ -328,18 +329,9 @@ export default function SchedulePage() {
         onValueChange={(value) => changeView(value as View)}
         className="@container mx-auto max-w-7xl p-4 md:p-6"
       >
-        <header className="mb-5 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 @6xl:grid-cols-[1fr_auto_auto] @6xl:gap-4">
-          <div className="contents @sm:block">
-            <h1 className="flex items-center gap-2 text-xl font-bold tracking-tight @sm:text-2xl">
-              <CalendarDays className="text-brand-strong hidden size-6 @xs:block" />
-              Schedule
-            </h1>
-            <p className="text-muted-foreground col-span-full text-sm @sm:mt-1">
-              {days.length === 7 ? `Week ${week} · ${days[0].date} – ${days[6].date}` : label}
-            </p>
-          </div>
-
-          <div className="col-start-2 row-start-1 flex items-center gap-2 @6xl:col-start-3">
+        <header className="mb-4 flex flex-wrap items-center justify-between gap-2">
+          <h1 className="text-2xl font-semibold tracking-tight @sm:text-3xl">Schedule</h1>
+          <div className="flex items-center gap-2">
             <Button
               variant="secondary"
               size="sm"
@@ -394,8 +386,17 @@ export default function SchedulePage() {
               </DropdownMenuContent>
             </DropdownMenu>
           </div>
+        </header>
 
-          <div className="col-span-full grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 @lg:grid-cols-[minmax(0,1fr)_auto_auto] @6xl:col-span-1 @6xl:col-start-2 @6xl:row-start-1">
+        <div className="border-border mb-4 grid items-center gap-3 border-y py-3 @4xl:grid-cols-[auto_1fr_auto]">
+          <WeekNavigation atHome={weekOffset === 0} homeLabel="This week" moveWeek={moveWeek} />
+          <p aria-live="polite" aria-atomic="true" className="text-sm font-semibold tabular-nums">
+            Week {week}{' '}
+            <span className="text-muted-foreground font-normal">
+              · {days.length === 7 ? `${days[0].date} – ${days[6].date}` : range}
+            </span>
+          </p>
+          <div className="grid min-w-0 items-center gap-2 @xs:grid-cols-[minmax(0,1fr)_auto] @4xl:grid-cols-[12rem_auto]">
             {classes.error && classes.data === null ? (
               <Button
                 variant="outline"
@@ -415,7 +416,7 @@ export default function SchedulePage() {
               >
                 <SelectTrigger
                   aria-label="Schedule source"
-                  className="border-border-strong hover:border-brand/40 hover:bg-overlay-hover h-11 min-w-0 justify-start gap-1 rounded-lg bg-transparent px-2 py-0 text-sm font-semibold transition-colors motion-reduce:transition-none @xs:gap-2 @xs:px-3 @2xl:h-9 @2xl:min-h-9 @6xl:w-auto @6xl:max-w-52 @6xl:min-w-40 [&>span]:min-w-0 [&>svg]:shrink-0 [&>svg:last-child]:ml-auto"
+                  className="border-border-strong hover:border-brand/40 hover:bg-overlay-hover h-11 w-full min-w-0 justify-start gap-1 rounded-lg bg-transparent px-2 py-0 text-sm font-semibold transition-colors motion-reduce:transition-none @xs:gap-2 @xs:px-3 @2xl:h-9 @2xl:min-h-9 [&>span]:min-w-0 [&>svg]:shrink-0 [&>svg:last-child]:ml-auto"
                 >
                   <Users aria-hidden="true" className="size-4" />
                   <SelectValue />
@@ -437,6 +438,7 @@ export default function SchedulePage() {
             )}
             <SegmentedTabs
               compact
+              className="w-full @xs:w-fit"
               label="Schedule view"
               value={view}
               options={[
@@ -444,44 +446,11 @@ export default function SchedulePage() {
                 { value: 'timetable', label: 'Timetable' },
               ]}
             />
-            <div
-              role="group"
-              aria-label="Week navigation"
-              className="col-span-full grid grid-cols-[auto_1fr_auto] gap-2 @lg:col-span-1 @lg:gap-1"
-            >
-              <Button
-                variant="outline"
-                size="icon-sm"
-                className="h-11 w-14 @lg:w-11 @2xl:size-9"
-                onClick={() => moveWeek(-1)}
-                aria-label="Previous week"
-              >
-                <ChevronLeft />
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                className="h-11 @2xl:h-9"
-                onClick={() => moveWeek(0)}
-                disabled={weekOffset === 0}
-              >
-                Today
-              </Button>
-              <Button
-                variant="outline"
-                size="icon-sm"
-                className="h-11 w-14 @lg:w-11 @2xl:size-9"
-                onClick={() => moveWeek(1)}
-                aria-label="Next week"
-              >
-                <ChevronRight />
-              </Button>
-            </div>
           </div>
-        </header>
+        </div>
 
         {(visibleItems.length > 0 || pending || weekendCount > 0) && (
-          <p className="text-muted-foreground mb-2 flex flex-wrap gap-x-3 text-xs" role="status">
+          <p className="text-muted-foreground mb-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm tabular-nums" role="status">
             {lessonCount > 0 && (
               <span>
                 {lessonCount - cancelledCount}{' '}
@@ -665,9 +634,9 @@ export default function SchedulePage() {
 
 function ScheduleSkeleton() {
   return (
-    <div aria-hidden="true" className="grid gap-3 lg:grid-cols-5">
+    <div aria-hidden="true" className="grid gap-3 @4xl:grid-cols-5">
       {Array.from({ length: 5 }, (_, i) => (
-        <div key={i} className={cn('card-base space-y-3 p-3', i !== 0 && 'hidden lg:block')}>
+        <div key={i} className={cn('card-base space-y-3 p-3', i !== 0 && 'hidden @4xl:block')}>
           <div className="skeleton h-4 w-20" />
           <div className="skeleton h-14" />
           <div className="skeleton h-14" />

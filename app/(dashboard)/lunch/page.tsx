@@ -1,9 +1,8 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   CalendarDays,
-  ChevronLeft,
   ChevronRight,
   Copy,
   Download,
@@ -11,7 +10,6 @@ import {
   ImageDown,
   Leaf,
   RefreshCw,
-  UtensilsCrossed,
 } from 'lucide-react';
 import { Tabs } from 'radix-ui';
 
@@ -26,17 +24,16 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { WeekNavigation } from '@/components/week-navigation';
 import { SegmentedTabs } from '@/components/ui/segmented-tabs';
 
 import { downloadMenu, type Format } from './download';
-import { LunchArt } from './lunch-art';
-import styles from './lunch.module.css';
 import { menuDays, menuText, type MealFilter, type MenuDay } from './menu';
 
-function Dishes({ day, featured = false }: { day: MenuDay; featured?: boolean }) {
+function Dishes({ day }: { day: MenuDay }) {
   if (!day.meals.length) return <p className="text-muted-foreground text-sm">{day.empty}</p>;
   return (
-    <ul className="space-y-4">
+    <ul className="grid min-w-0 gap-4 @3xl:grid-cols-2 @3xl:gap-x-8 [&>li:only-child]:col-span-full">
       {day.meals.map((meal, i) => (
         <li key={i} className="min-w-0 wrap-anywhere">
           {(meal.label || meal.veg) && (
@@ -50,15 +47,7 @@ function Dishes({ day, featured = false }: { day: MenuDay; featured?: boolean })
               {meal.label || 'Veg'}
             </p>
           )}
-          <p
-            className={
-              featured
-                ? 'text-lg leading-snug font-medium tracking-tight @2xl:text-xl'
-                : 'text-base leading-relaxed'
-            }
-          >
-            {meal.text}
-          </p>
+          <p className="text-base leading-6">{meal.text}</p>
         </li>
       ))}
     </ul>
@@ -70,7 +59,6 @@ export default function LunchPage() {
   const [filter, setFilter] = useState<MealFilter>('all');
   const [notice, setNotice] = useState('');
   const [saving, setSaving] = useState(false);
-  const art = useRef<SVGSVGElement>(null);
   const key = lunchKey(year, week);
   const { data, refreshing, error, refresh } = useCachedResource(key, (force) =>
     fetchLunch(year, week, force)
@@ -78,16 +66,7 @@ export default function LunchPage() {
   const loading = data === null && !error;
   const days = menuDays(monday, data ?? [], filter);
   const hasMenu = days.some((day) => day.meals.length > 0);
-  const index = Math.max(
-    0,
-    days.findIndex((day) => day.key === today)
-  );
-  const focus = days[index];
-  // Keep the next school day within reach. Exports stay in calendar order.
-  const others = [...days.slice(index + 1), ...days.slice(0, index)];
   const noVegMatches = filter === 'veg' && days.some((day) => day.published);
-  const period =
-    offset === 0 ? 'This week' : offset === 1 ? 'Next week' : offset === -1 ? 'Last week' : '';
   const dates = range.includes(String(year)) ? range : range + ', ' + year;
   const title = [filter === 'all' ? 'Lunch menu' : 'Veg menu', 'Week ' + week, dates].join(' · ');
   const shortTitle = weekday >= 5 ? 'Next week' : 'This week';
@@ -131,10 +110,9 @@ export default function LunchPage() {
     }
   }
   async function download(format: Format) {
-    if (!art.current) return;
     setSaving(true);
     try {
-      await downloadMenu(format, title, days, art.current);
+      await downloadMenu(format, title, days);
     } catch {
       setNotice('Download failed. Try another format.');
     } finally {
@@ -148,7 +126,7 @@ export default function LunchPage() {
         title={'Copy ' + day.name + ' menu'}
         variant="ghost"
         size="icon"
-        className="size-11"
+        className="size-11 @2xl:size-9"
         disabled={!day.meals.length}
         onClick={() => copy(day)}
       >
@@ -161,20 +139,15 @@ export default function LunchPage() {
     <Tabs.Root
       value={filter}
       onValueChange={(v) => setFilter(v as MealFilter)}
-      className="@container mx-auto max-w-[88rem] space-y-4 p-4 md:p-6"
+      className="@container mx-auto max-w-7xl space-y-4 p-4 md:p-6"
     >
       <header className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h1 className="flex items-center gap-2 text-xl font-bold tracking-tight @sm:text-2xl">
-            <UtensilsCrossed className="text-brand-strong size-6" aria-hidden />
-            Lunch menu
-          </h1>
-        </div>
+        <h1 className="text-2xl font-semibold tracking-tight @sm:text-3xl">Lunch menu</h1>
         <div className="flex items-center gap-1">
           <Button
             size="icon"
             variant="ghost"
-            className="size-11"
+            className="size-11 @2xl:size-9"
             aria-label="Refresh menu"
             title="Refresh menu"
             disabled={refreshing}
@@ -186,7 +159,7 @@ export default function LunchPage() {
             variant="ghost"
             aria-label="Copy week"
             title="Copy week"
-            className="hidden h-11 sm:inline-flex"
+            className="hidden h-11 sm:inline-flex @2xl:h-9"
             disabled={!hasMenu}
             onClick={() => copy()}
           >
@@ -198,7 +171,7 @@ export default function LunchPage() {
               <Button
                 disabled={!hasMenu || saving}
                 aria-label="Download menu"
-                className="h-11 min-w-11 rounded-lg px-3"
+                className="h-11 min-w-11 rounded-lg px-3 @2xl:h-9"
                 loading={saving}
               >
                 <Download />
@@ -226,55 +199,21 @@ export default function LunchPage() {
           </DropdownMenu>
         </div>
       </header>
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex w-full items-center justify-between gap-2 @2xl:w-auto @2xl:gap-4">
-          <Button
-            variant="outline"
-            size="icon"
-            className="size-11"
-            onClick={() => moveWeek(-1)}
-            aria-label="Previous week"
-          >
-            <ChevronLeft />
-          </Button>
-          <div aria-live="polite" aria-atomic="true" className="min-w-0 text-center tabular-nums">
-            <h2 className="text-sm font-semibold @sm:text-base">
-              {period && period + ' · '}Week {week}
-            </h2>
-            <p className="text-muted-foreground text-xs @xs:text-sm">{dates}</p>
-          </div>
-          <Button
-            variant="outline"
-            size="icon"
-            className="size-11"
-            onClick={() => moveWeek(1)}
-            aria-label="Next week"
-          >
-            <ChevronRight />
-          </Button>
-        </div>
-        <div className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-2 @2xl:justify-end">
-          {!atHome && (
-            <Button
-              variant="ghost"
-              className="text-brand-strong h-11 px-2"
-              aria-label={
-                weekday >= 5 ? 'Return to the upcoming school week' : 'Return to this week'
-              }
-              onClick={() => moveWeek(0)}
-            >
-              {shortTitle}
-            </Button>
-          )}
-          <SegmentedTabs
-            label="Meal options"
-            value={filter}
-            options={[
-              { value: 'all', label: 'All meals' },
-              { value: 'veg', label: 'Veg', icon: Leaf },
-            ]}
-          />
-        </div>
+      <div className="border-border grid items-center gap-3 border-y py-3 @2xl:grid-cols-[auto_1fr_auto]">
+        <WeekNavigation atHome={atHome} homeLabel={shortTitle} moveWeek={moveWeek} />
+        <p aria-live="polite" aria-atomic="true" className="text-sm font-semibold tabular-nums">
+          Week {week} <span className="text-muted-foreground font-normal">· {dates}</span>
+        </p>
+        <SegmentedTabs
+          compact
+          className="w-full @2xl:w-fit"
+          label="Meal options"
+          value={filter}
+          options={[
+            { value: 'all', label: 'All meals' },
+            { value: 'veg', label: 'Veg', icon: Leaf },
+          ]}
+        />
       </div>
       <Tabs.Content
         value={filter}
@@ -301,12 +240,9 @@ export default function LunchPage() {
         {loading ? (
           <div role="status" className="space-y-4">
             <span className="sr-only">Loading menu</span>
-            <div className="skeleton h-64 rounded-2xl motion-reduce:animate-none" />
-            <div className="grid gap-3 @xl:grid-cols-2">
-              {[0, 1, 2, 3].map((i) => (
-                <div key={i} className="skeleton h-40 rounded-xl motion-reduce:animate-none" />
-              ))}
-            </div>
+            {[0, 1, 2, 3, 4].map((i) => (
+              <div key={i} className="skeleton h-28 rounded-xl motion-reduce:animate-none" />
+            ))}
           </div>
         ) : data && !hasMenu ? (
           <div
@@ -314,9 +250,9 @@ export default function LunchPage() {
             role="status"
           >
             <CalendarDays aria-hidden className="text-muted-foreground size-7" />
-            <h3 className="text-lg font-semibold">
+            <h2 className="text-lg font-semibold">
               {noVegMatches ? 'No veg options marked this week' : 'No menu published for this week'}
-            </h3>
+            </h2>
             {noVegMatches ? (
               <Button variant="outline" onClick={() => setFilter('all')}>
                 Show all meals
@@ -329,52 +265,37 @@ export default function LunchPage() {
           </div>
         ) : (
           data && (
-            <div key={key + filter} className={cn(styles.reveal, 'space-y-4')}>
-              <section
-                className={cn(
-                  styles.feature,
-                  'border-border rounded-2xl border p-4 @sm:p-6 @2xl:flex @2xl:min-h-[min(31cqw,310px)] @2xl:items-center @4xl:p-8'
-                )}
-              >
-                <LunchArt ref={art} />
-                <div className="relative min-w-0 @2xl:w-[57%]">
-                  <header className="mb-4 flex min-h-[min(22cqw,100px)] items-center gap-1 pr-[30%] @2xl:min-h-0 @2xl:pr-0">
-                    <div className="flex-1">
-                      {focus.key === today && (
-                        <p className="text-brand-strong mb-1 text-sm font-semibold">Today</p>
-                      )}
-                      <h3
-                        aria-current={focus.key === today ? 'date' : undefined}
-                        className="flex flex-wrap items-baseline gap-x-3 text-2xl font-bold tracking-tight @sm:text-3xl"
-                      >
-                        {focus.name}
-                        <span className="text-muted-foreground text-base font-normal tracking-normal">
-                          {focus.date}
-                        </span>
-                      </h3>
-                    </div>
-                    <div className="hidden @2xl:block">{copyButton(focus)}</div>
-                  </header>
-                  <Dishes day={focus} featured />
-                  <div className="mt-2 flex justify-end @2xl:hidden">{copyButton(focus)}</div>
-                </div>
-              </section>
-              <div className="grid gap-3 @xl:grid-cols-2 @6xl:grid-cols-4">
-                {others.map((day) => (
-                  <section key={day.key} className="card-base min-w-0 p-4 @sm:p-5">
-                    <header className="border-border mb-4 flex items-center justify-between gap-1 border-b pb-3">
-                      <h3 className="flex flex-wrap items-baseline gap-x-2 text-lg font-semibold tracking-tight">
+            <div
+              key={key + filter}
+              className="card-base divide-border motion-safe:animate-in motion-safe:fade-in divide-y motion-safe:duration-150"
+            >
+              {days.map((day) => {
+                const current = day.key === today;
+                return (
+                  <section
+                    key={day.key}
+                    aria-current={current ? 'date' : undefined}
+                    className={cn(
+                      'relative grid items-start gap-3 p-4 first:rounded-t-xl last:rounded-b-xl @xl:grid-cols-[9rem_1fr_auto] @xl:gap-6 @xl:p-5',
+                      current && 'bg-brand-dim'
+                    )}
+                  >
+                    <header className="flex flex-wrap items-baseline gap-x-2 gap-y-1 pr-12 @xl:block @xl:space-y-1 @xl:pr-0">
+                      <h2 className={cn('font-semibold', current && 'text-brand-strong')}>
                         {day.name}
-                        <span className="text-muted-foreground text-sm font-normal tracking-normal">
-                          {day.date}
+                      </h2>
+                      <p className="text-muted-foreground text-sm tabular-nums">{day.date}</p>
+                      {current && (
+                        <span className="badge-today inline-block rounded-full px-2 py-0.5 text-xs font-medium">
+                          Today
                         </span>
-                      </h3>
-                      {copyButton(day)}
+                      )}
                     </header>
                     <Dishes day={day} />
+                    <div className="absolute top-2 right-2 @xl:static">{copyButton(day)}</div>
                   </section>
-                ))}
-              </div>
+                );
+              })}
             </div>
           )
         )}

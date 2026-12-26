@@ -197,7 +197,7 @@ function ItemRow({
       type="button"
       onClick={() => onOpen(items)}
       className={cn(
-        'hover:bg-overlay-hover focus-visible:ring-ring flex w-full min-w-0 items-start gap-2 rounded-lg px-2 py-1.5 text-left transition-[background-color,scale] outline-none focus-visible:ring-2 focus-visible:ring-inset active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100',
+        'hover:bg-overlay-hover focus-visible:ring-ring flex w-full min-w-0 items-start gap-2 rounded-lg px-2 py-2 text-left transition-[background-color,scale] outline-none focus-visible:ring-2 focus-visible:ring-inset active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100',
         now && 'bg-brand-dim ring-brand/25 ring-1 ring-inset'
       )}
     >
@@ -271,15 +271,15 @@ function DayCard({
         day.today ? 'today-card' : 'card-base'
       )}
     >
-      <header className="group relative flex flex-wrap items-baseline justify-between gap-x-2 px-3 pt-3 pb-1.5">
-        <div className="flex flex-wrap items-baseline gap-x-2">
+      <header className="group border-border relative flex min-h-14 flex-wrap items-center justify-between gap-1 border-b px-3 py-2">
+        <div className={cn(!day.today && onCreate && 'pr-5')}>
           <h2 className={cn('text-sm font-semibold', day.today && 'text-brand-strong')}>
             {day.name}
           </h2>
-          <span className="text-muted-foreground text-xs">{day.date}</span>
+          <span className="text-muted-foreground block text-xs tabular-nums">{day.date}</span>
         </div>
         {day.today && (
-          <span className="badge-today rounded-full px-2 py-0.5 text-[10px]">Today</span>
+          <span className="badge-today rounded-full px-2 py-0.5 text-xs font-medium">Today</span>
         )}
         {onCreate && (
           <button
@@ -298,7 +298,7 @@ function DayCard({
           </button>
         )}
       </header>
-      <div className="space-y-0.5 p-1.5">
+      <div className="space-y-1 p-1.5">
         {day.untimed.map((item) => (
           <ItemRow key={item.id} items={[item]} showTime onOpen={onOpen} />
         ))}
@@ -347,14 +347,17 @@ export function ScheduleDays({
   return (
     <>
       <div
-        className="hidden items-start gap-2 lg:grid"
+        className={cn(
+          'hidden items-start gap-3',
+          days.length > 5 ? '@6xl:grid' : '@4xl:grid'
+        )}
         style={{ gridTemplateColumns: `repeat(${days.length}, minmax(0, 1fr))` }}
       >
         {days.map((day) => (
           <DayCard onCreate={onCreate} key={day.key} day={day} minutes={minutes} onOpen={onOpen} />
         ))}
       </div>
-      <div className="lg:hidden">
+      <div className={days.length > 5 ? '@6xl:hidden' : '@4xl:hidden'}>
         <div
           className="border-border bg-card mb-3 grid gap-1 rounded-xl border p-1"
           style={{ gridTemplateColumns: `repeat(${days.length}, minmax(0, 1fr))` }}
@@ -449,8 +452,8 @@ export function ScheduleTimetable({
           <h2
             key={day.key}
             className={cn(
-              'motion-safe:animate-in motion-safe:fade-in relative px-1 py-2 text-center text-sm font-medium motion-safe:duration-200',
-              day.today && 'text-brand-strong'
+              'motion-safe:animate-in motion-safe:fade-in relative mb-2 rounded-lg px-1 py-3 text-center text-sm font-semibold motion-safe:duration-200',
+              day.today ? 'bg-brand-soft text-brand-strong' : 'bg-overlay'
             )}
           >
             {onCreate && (
@@ -488,7 +491,7 @@ export function ScheduleTimetable({
               {hours.map((hour) => (
                 <span
                   key={hour}
-                  className="text-muted-foreground absolute right-2 -translate-y-1/2 text-[10px] tabular-nums"
+                  className="text-muted-foreground absolute right-2 -translate-y-1/2 text-xs tabular-nums"
                   style={{ top: (hour - range.start) * PX_PER_MIN }}
                 >
                   {formatMinutes(hour)}

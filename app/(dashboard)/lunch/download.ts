@@ -2,7 +2,7 @@ import { mealText, menuCalendar, menuText, type MenuDay } from './menu';
 
 export type Format = 'png' | 'ics' | 'txt';
 
-async function menuImage(title: string, days: MenuDay[], art: SVGSVGElement) {
+async function menuImage(title: string, days: MenuDay[]) {
   const canvas = document.createElement('canvas');
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Canvas unavailable');
@@ -36,34 +36,25 @@ async function menuImage(title: string, days: MenuDay[], art: SVGSVGElement) {
   }));
   canvas.width = 1080;
   canvas.height = 320 + blocks.reduce((h, b) => h + 110 + b.lines.length * 46, 0);
-  ctx.fillStyle = '#fffbf3';
+  ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
-  ctx.fillStyle = '#30213c';
+  ctx.fillStyle = '#172033';
   ctx.fillRect(0, 0, 1080, 244);
-  ctx.fillStyle = '#ffbe97';
+  ctx.fillStyle = '#c7d7ff';
   ctx.font = '600 25px system-ui';
   ctx.fillText('SchoolSoft+', 64, 62);
-  ctx.fillStyle = '#fff9ed';
+  ctx.fillStyle = '#ffffff';
   const [heading, ...details] = title.split(' · ');
   ctx.font = '700 54px system-ui';
-  ctx.fillText(heading, 64, 134, 620);
+  ctx.fillText(heading, 64, 134, 952);
   ctx.font = font;
-  ctx.fillText(details.join(' · '), 64, 190, 640);
-  const svg = art.cloneNode(true) as SVGSVGElement;
-  svg.setAttribute('width', '840');
-  svg.setAttribute('height', '600');
-  const img = new Image();
-  img.src =
-    'data:image/svg+xml;charset=utf-8,' +
-    encodeURIComponent(new XMLSerializer().serializeToString(svg));
-  await img.decode();
-  ctx.drawImage(img, 708, 0, 342, 244);
+  ctx.fillText(details.join(' · '), 64, 190, 952);
   let y = 244;
   for (const { day, lines } of blocks) {
-    ctx.fillStyle = '#973a26';
+    ctx.fillStyle = '#2549a4';
     ctx.font = '700 34px system-ui';
     ctx.fillText(day.name + ' · ' + day.date, 64, y + 58);
-    ctx.fillStyle = '#30213c';
+    ctx.fillStyle = '#172033';
     ctx.font = font;
     y += 64;
     for (const line of lines) {
@@ -71,7 +62,7 @@ async function menuImage(title: string, days: MenuDay[], art: SVGSVGElement) {
       ctx.fillText(line, 64, y);
     }
     y += 46;
-    ctx.fillStyle = '#dfd5cb';
+    ctx.fillStyle = '#dce2ed';
     ctx.fillRect(64, y, 952, 2);
   }
   return new Promise<Blob>((resolve, reject) =>
@@ -82,15 +73,10 @@ async function menuImage(title: string, days: MenuDay[], art: SVGSVGElement) {
   );
 }
 
-export async function downloadMenu(
-  format: Format,
-  title: string,
-  days: MenuDay[],
-  art: SVGSVGElement
-) {
+export async function downloadMenu(format: Format, title: string, days: MenuDay[]) {
   const file =
     format === 'png'
-      ? await menuImage(title, days, art)
+      ? await menuImage(title, days)
       : format === 'ics'
         ? new Blob([menuCalendar(days)], { type: 'text/calendar;charset=utf-8' })
         : new Blob([menuText(title, days)], { type: 'text/plain;charset=utf-8' });
